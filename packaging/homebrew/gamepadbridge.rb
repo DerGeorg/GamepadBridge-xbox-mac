@@ -32,7 +32,7 @@ cask "gamepadbridge" do
   end
 
   # CoreHID's HIDVirtualDevice needs macOS 15.
-  depends_on macos: ">= :sequoia"
+  depends_on macos: :sequoia
 
   app "GamepadBridge.app"
 
