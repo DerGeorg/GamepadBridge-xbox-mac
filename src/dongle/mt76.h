@@ -522,6 +522,14 @@ protected:
     /* MCU functions/commands */
     bool setPairingStatus(bool enable);
 
+    /* Pairing-time channel scan (xone commit 78a5bbf): a controller that is
+       searching for the dongle only transmits on one channel at a time, so
+       the dongle cycles the channels during pairing instead of staying on
+       one and missing both the request and the association. */
+    bool setPairing(bool enable);
+    void resetPairingChannelScan();
+    bool advancePairingChannel();
+
     Bytes macAddress;
     std::unique_ptr<UsbDevice> usbDevice;
 
@@ -573,6 +581,9 @@ private:
     Bytes efuseRead(uint8_t address, uint8_t index);
 
     uint16_t connectedClients = 0;
+    uint8_t currentChannel = 0;
+    McuChannelBandwidth currentBandwidth = MT_CH_BW_20;
+    uint8_t pairingChannelIdx = 0;
 };
 
 class Mt76Exception : public std::runtime_error

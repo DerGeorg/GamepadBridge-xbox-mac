@@ -58,6 +58,10 @@ private:
     // Runs `task` on the USB thread, soon.
     void post(std::function<void()> task);
 
+    // Pairing mode, including the channel scan that goes with it.
+    void startPairing();
+    void stopPairing();
+
     static std::string formatAddress(const Bytes &address);
 
     /* Packet handling */
@@ -90,4 +94,8 @@ private:
     // long it had been quiet. Guarded by controllerMutex.
     std::array<std::chrono::steady_clock::time_point, MT_WCID_COUNT>
         lastPacket;
+
+    // Pairing channel scan, touched only on the USB thread.
+    bool pairingActive = false;
+    std::chrono::steady_clock::time_point lastWlanRx;
 };

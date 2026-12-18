@@ -23,6 +23,7 @@
 #include <chrono>
 #include <fstream>
 #include <cstdlib>
+#include <thread>
 
 #define BITS_PER_LONG (sizeof(long) * 8)
 #define BIT(nr) (1UL << (nr))
@@ -874,6 +875,10 @@ Mt76::Mt76(
         throw Mt76Exception("Failed to init channels");
     }
 
+    // Channel changes need time to settle before advertising the reconnect
+    // beacon (xow PR #212, matching xone_mt76_init_radio).
+    std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+
     if (!writeBeacon(false))
     {
         throw Mt76Exception("Failed to write beacon");
@@ -1113,6 +1118,63 @@ bool Mt76::sendClientPacket(
     }
 
     return true;
+}
+
+bool Mt76::setPairing(bool enable)
+{
+    // Promiscuous mode while pairing, as the maintained xone driver does:
+    // the dongle must hear a controller whose address it does not know yet.
+    controlWrite(MT_RX_FILTR_CFG, enable ? 0x014f13 : 0x017f17);
+
+    return setPairingStatus(enable);
+}
+
+void Mt76::resetPairingChannelScan()
+{
+    static const uint8_t channels[] = {
+        0x01, 0x06, 0x0b, 0x24, 0x28, 0x2c,
+        0x30, 0x95, 0x99, 0x9d, 0xa1, 0xa5
+    };
+
+    pairingChannelIdx = sizeof(channels) - 1;
+
+    for (size_t i = 0; i < sizeof(channels); i++)
+    {
+        if (channels[i] == currentChannel)
+        {
+            pairingChannelIdx = i;
+            break;
+        }
+    }
+}
+
+bool Mt76::advancePairingChannel()
+{
+    static const uint8_t channels[] = {
+        0x01, 0x06, 0x0b, 0x24, 0x28, 0x2c,
+        0x30, 0x95, 0x99, 0x9d, 0xa1, 0xa5
+    };
+    static const uint8_t bandwidths[] = {
+        0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 2
+    };
+    static const bool scans[] = {
+        true, true, true, true, false, true,
+        false, true, false, true, false, false
+    };
+
+    pairingChannelIdx = (pairingChannelIdx + 1) %
+        (sizeof(channels) / sizeof(channels[0]));
+
+    Log::info(
+        "Pairing: switching to channel 0x%02x",
+        channels[pairingChannelIdx]
+    );
+
+    return configureChannel(
+        channels[pairingChannelIdx],
+        static_cast<McuChannelBandwidth>(bandwidths[pairingChannelIdx]),
+        scans[pairingChannelIdx]
+    );
 }
 
 bool Mt76::setPairingStatus(bool enable)
@@ -1373,21 +1435,44 @@ bool Mt76::calibrateCrystal()
 
 bool Mt76::initChannels()
 {
+    // Match xone's channel evaluation and radio restart sequence.
+    controlWrite(MT_RX_FILTR_CFG, 0x014f13);
+
     // Configure each individual channel
     // Power for channels 0x24 - 0x30 gets increased by the original driver
     // It sometimes even exceeds the absolute maximum of 0x2f
-    configureChannel(0x01, MT_CH_BW_20, true);
-    configureChannel(0x06, MT_CH_BW_20, true);
-    configureChannel(0x0b, MT_CH_BW_20, true);
-    configureChannel(0x24, MT_CH_BW_40, true);
-    configureChannel(0x28, MT_CH_BW_40, false);
-    configureChannel(0x2c, MT_CH_BW_40, true);
-    configureChannel(0x30, MT_CH_BW_40, false);
-    configureChannel(0x95, MT_CH_BW_80, true);
-    configureChannel(0x99, MT_CH_BW_80, false);
-    configureChannel(0x9d, MT_CH_BW_80, true);
-    configureChannel(0xa1, MT_CH_BW_80, false);
-    configureChannel(0xa5, MT_CH_BW_80, false);
+    if (!configureChannel(0x01, MT_CH_BW_20, true) ||
+        !configureChannel(0x06, MT_CH_BW_20, true) ||
+        !configureChannel(0x0b, MT_CH_BW_20, true) ||
+        !configureChannel(0x24, MT_CH_BW_40, true) ||
+        !configureChannel(0x28, MT_CH_BW_40, false) ||
+        !configureChannel(0x2c, MT_CH_BW_40, true) ||
+        !configureChannel(0x30, MT_CH_BW_40, false) ||
+        !configureChannel(0x95, MT_CH_BW_80, true) ||
+        !configureChannel(0x99, MT_CH_BW_80, false) ||
+        !configureChannel(0x9d, MT_CH_BW_80, true) ||
+        !configureChannel(0xa1, MT_CH_BW_80, false) ||
+        !configureChannel(0xa5, MT_CH_BW_80, false))
+    {
+        controlWrite(MT_RX_FILTR_CFG, 0x017f17);
+        return false;
+    }
+
+    controlWrite(MT_RX_FILTR_CFG, 0x017f17);
+
+    if (!configureChannel(currentChannel, currentBandwidth, true) ||
+        !powerMode(RADIO_OFF))
+    {
+        return false;
+    }
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+
+    if (!powerMode(RADIO_ON) ||
+        !configureChannel(currentChannel, currentBandwidth, false))
+    {
+        return false;
+    }
 
     // List of wireless channel candidates
     const Bytes candidates = {
@@ -1508,6 +1593,15 @@ bool Mt76::loadFirmware()
 
     // Load initial vector block (IVB)
     controlWrite(MT_FCE_DMA_ADDR, 0, MT_VEND_WRITE_CFG);
+
+    // Apply the same RF patch on a cold start as on a firmware reset
+    // (xow PR #212 / xone e0ab753), so beacon transmission works when the
+    // dongle has just been connected to USB power.
+    {
+        uint32_t rfPatch = controlRead(MT_RF_PATCH, MT_VEND_READ_CFG);
+        controlWrite(MT_RF_PATCH, rfPatch & ~BIT(19), MT_VEND_WRITE_CFG);
+    }
+
     controlWrite(MT_FW_LOAD_IVB, 0, MT_VEND_DEV_MODE);
 
     // Wait for firmware to start
@@ -1590,7 +1684,7 @@ bool Mt76::writeBeacon(bool pairing)
         0xdd, 0x10, 0x00, 0x50,
         0xf2, 0x11, 0x01, 0x10,
         pairing, 0xa5, 0x30, 0x99,
-        0x00, 0x00, 0x00, 0x00,
+        currentChannel, 0x00, 0x00, 0x00,
         0x00, 0x00
     };
 
@@ -1771,6 +1865,9 @@ bool Mt76::configureChannel(
 
         return false;
     }
+
+    currentChannel = channel;
+    currentBandwidth = bandwidth;
 
     Log::debug("Channel %d, power: %d", channel, config.txPower);
 

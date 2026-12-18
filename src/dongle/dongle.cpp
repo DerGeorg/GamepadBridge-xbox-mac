@@ -44,7 +44,31 @@ Dongle::~Dongle()
 
 void Dongle::enablePairing()
 {
-    post([this] { setPairingStatus(true); });
+    post([this] { startPairing(); });
+}
+
+void Dongle::startPairing()
+{
+    Log::info("Pairing enabled");
+
+    if (!setPairing(true))
+    {
+        return;
+    }
+
+    resetPairingChannelScan();
+    pairingActive = true;
+    lastWlanRx = std::chrono::steady_clock::now();
+}
+
+void Dongle::stopPairing()
+{
+    pairingActive = false;
+
+    if (!setPairing(false))
+    {
+        Log::error("Failed to disable pairing");
+    }
 }
 
 void Dongle::post(std::function<void()> task)
@@ -88,6 +112,19 @@ void Dongle::usbThreadMain()
             inbound.pop();
 
             handleBulkData(data);
+        }
+
+        // While pairing, walk the channels so a searching controller is met
+        // on whichever channel it is transmitting on (xone commit 78a5bbf).
+        if (pairingActive)
+        {
+            const auto now = std::chrono::steady_clock::now();
+
+            if (now - lastWlanRx >= std::chrono::seconds(2))
+            {
+                advancePairingChannel();
+                lastWlanRx = now;
+            }
         }
 
         // Run work posted from other threads (e.g. pairing on a signal).
@@ -247,12 +284,7 @@ void Dongle::handleControllerPair(Bytes address, const Bytes &packet)
         return;
     }
 
-    if (!setPairingStatus(false))
-    {
-        Log::error("Failed to disable pairing");
-
-        return;
-    }
+    stopPairing();
 
     Log::debug(
         "Controller paired: %s",
@@ -322,6 +354,13 @@ void Dongle::handleWlanPacket(const Bytes &packet)
     uint8_t type = wlanFrame->frameControl.type;
     uint8_t subtype = wlanFrame->frameControl.subtype;
 
+    // Any management frame from a controller counts as radio activity: the
+    // pairing channel scan waits two seconds before switching again.
+    if (type == MT_WLAN_MANAGEMENT)
+    {
+        lastWlanRx = std::chrono::steady_clock::now();
+    }
+
     if (type == MT_WLAN_MANAGEMENT)
     {
         switch (subtype)
@@ -381,7 +420,7 @@ void Dongle::handleBulkData(const Bytes &data)
         {
             case EVT_BUTTON_PRESS:
                 // Setting the pairing status doesn't require locking the mutex
-                setPairingStatus(true);
+                startPairing();
                 break;
 
             case EVT_PACKET_RX:
