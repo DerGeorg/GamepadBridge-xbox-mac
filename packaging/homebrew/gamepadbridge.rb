@@ -11,8 +11,8 @@
 # fail silently. Only the signed build works, so the signed build is what
 # gets shipped.
 cask "gamepadbridge" do
-  version "1.2.1"
-  sha256 "683dc373ed70efd3ced014b9137adbf7b44e4282773694225ba1a5ba49284a26"
+  version "1.2.2"
+  sha256 "05d3b643271581a7b742c8c427ed916b57cd327eb4208e0c35fb3e3d7132634b"
 
   # The package registry, not the /-/releases/.../downloads/ permalink: GitLab
   # treats an absolute asset URL as external and answers that permalink with a
