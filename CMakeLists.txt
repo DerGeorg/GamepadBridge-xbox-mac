@@ -23,7 +23,7 @@ endif()
 #   console   -> Stage 1: print controller input to the terminal (default)
 #   iohid     -> Stage 2: virtual HID gamepad via IOHIDUserDevice (userspace,
 #                no system extension; needs the hid.virtual.device entitlement
-#                or root — see driverkit/README.md)
+#                — root does not replace it, see driverkit/README.md)
 #   corehid   -> Stage 2: virtual HID gamepad via CoreHID (macOS 15+, Apple's
 #                supported API; Swift shim + same hid.virtual.device entitlement)
 #   driverkit -> Stage 2: virtual HID gamepad via a DriverKit system extension
@@ -49,7 +49,7 @@ set(XOW_APPCAST_URL
 
 # Marketing version for the bundle. XOW_VERSION is a git describe and is not
 # a valid CFBundleShortVersionString.
-set(XOW_RELEASE_VERSION "1.2.1" CACHE STRING "Release version for the bundle")
+set(XOW_RELEASE_VERSION "1.2.2" CACHE STRING "Release version for the bundle")
 
 # Default firmware location. Override at runtime with the XOW_FIRMWARE env var.
 set(XOW_FIRMWARE_PATH "/usr/local/share/gamepadbridge/xow_dongle.bin"
@@ -168,8 +168,8 @@ elseif(XOW_BACKEND STREQUAL "iohid")
         ${COREFOUNDATION_FRAMEWORK}
         ${IOKIT_FRAMEWORK})
     message(STATUS "IOHID backend selected — virtual gamepad via "
-                   "IOHIDUserDevice (run as root or with the "
-                   "hid.virtual.device entitlement).")
+                   "IOHIDUserDevice (needs the hid.virtual.device "
+                   "entitlement).")
 elseif(XOW_BACKEND STREQUAL "corehid")
     # CoreHID is Swift-only, so this backend is a C++ file plus a Swift shim.
     # Swift is enabled here rather than in project() so the other backends keep

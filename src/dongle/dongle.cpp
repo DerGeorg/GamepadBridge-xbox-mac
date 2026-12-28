@@ -44,7 +44,42 @@ Dongle::~Dongle()
 
 void Dongle::enablePairing()
 {
-    post([this] { setPairingStatus(true); });
+    post([this] { startPairing(); });
+}
+
+void Dongle::startPairing()
+{
+    pairing = setPairingStatus(true);
+    pairingStarted = lastManagementFrame = std::chrono::steady_clock::now();
+}
+
+void Dongle::stopPairing()
+{
+    pairing = false;
+
+    if (!setPairingStatus(false))
+    {
+        Log::error("Failed to disable pairing");
+    }
+}
+
+void Dongle::continuePairing()
+{
+    const auto now = std::chrono::steady_clock::now();
+
+    if (now - pairingStarted >= PAIRING_TIMEOUT)
+    {
+        Log::info("No controller asked to pair");
+        stopPairing();
+    }
+
+    // A controller asks on one channel at a time and may never come by the
+    // one the adapter is on, so go looking for it.
+    else if (now - lastManagementFrame >= PAIRING_CHANNEL_TIME)
+    {
+        nextPairingChannel();
+        lastManagementFrame = now;
+    }
 }
 
 void Dongle::post(std::function<void()> task)
@@ -88,6 +123,11 @@ void Dongle::usbThreadMain()
             inbound.pop();
 
             handleBulkData(data);
+        }
+
+        if (pairing)
+        {
+            continuePairing();
         }
 
         // Run work posted from other threads (e.g. pairing on a signal).
@@ -247,12 +287,7 @@ void Dongle::handleControllerPair(Bytes address, const Bytes &packet)
         return;
     }
 
-    if (!setPairingStatus(false))
-    {
-        Log::error("Failed to disable pairing");
-
-        return;
-    }
+    stopPairing();
 
     Log::debug(
         "Controller paired: %s",
@@ -324,6 +359,9 @@ void Dongle::handleWlanPacket(const Bytes &packet)
 
     if (type == MT_WLAN_MANAGEMENT)
     {
+        // Someone is talking on this channel, so pairing stays on it.
+        lastManagementFrame = std::chrono::steady_clock::now();
+
         switch (subtype)
         {
             case MT_WLAN_ASSOCIATION_REQ:
@@ -381,7 +419,7 @@ void Dongle::handleBulkData(const Bytes &data)
         {
             case EVT_BUTTON_PRESS:
                 // Setting the pairing status doesn't require locking the mutex
-                setPairingStatus(true);
+                startPairing();
                 break;
 
             case EVT_PACKET_RX:

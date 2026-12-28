@@ -285,20 +285,25 @@ namespace
 
             catch (const UsbException &error)
             {
-                if (attempt >= 5)
+                // Say so once, but keep trying: plugging the adapter in again
+                // or quitting the other instance has to be enough.
+                if (attempt == 5)
                 {
                     Log::error("Could not open the dongle: %s", error.what());
                     Log::error("Unplug the adapter, plug it back in, and make "
                                "sure no second instance is running.");
 
                     Status::setMessage("Could not open the Xbox Wireless Adapter");
-
-                    return nullptr;
                 }
 
-                Log::info("%s - retrying (%d/5)", error.what(), attempt);
+                else if (attempt < 5)
+                {
+                    Log::info("%s - retrying (%d/5)", error.what(), attempt);
+                }
 
-                std::this_thread::sleep_for(std::chrono::milliseconds(500));
+                std::this_thread::sleep_for(
+                    std::chrono::milliseconds(attempt < 5 ? 500 : 2000)
+                );
             }
         }
     }
