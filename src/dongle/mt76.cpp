@@ -813,6 +813,35 @@
 #define MT_CH_POWER_MIN 0x00
 #define MT_CH_POWER_MAX 0x2f
 
+namespace
+{
+    struct Channel
+    {
+        uint8_t channel;
+        uint8_t bandwidth;  // McuChannelBandwidth: 20, 40 or 80 MHz
+        bool scan;
+    };
+
+    // Every channel the adapter uses, in the order they are set up at start
+    // and walked while pairing. Same table as xone's.
+    const Channel CHANNELS[] = {
+        { 0x01, 0, true },
+        { 0x06, 0, true },
+        { 0x0b, 0, true },
+        { 0x24, 1, true },
+        { 0x28, 1, false },
+        { 0x2c, 1, true },
+        { 0x30, 1, false },
+        { 0x95, 2, true },
+        { 0x99, 2, false },
+        { 0x9d, 2, true },
+        { 0xa1, 2, false },
+        { 0xa5, 2, false }
+    };
+
+    const size_t CHANNEL_COUNT = sizeof(CHANNELS) / sizeof(CHANNELS[0]);
+}
+
 Mt76::Mt76(
     std::unique_ptr<UsbDevice> usbDevice
 ) : usbDevice(std::move(usbDevice))
@@ -1131,16 +1160,11 @@ bool Mt76::setPairing(bool enable)
 
 void Mt76::resetPairingChannelScan()
 {
-    static const uint8_t channels[] = {
-        0x01, 0x06, 0x0b, 0x24, 0x28, 0x2c,
-        0x30, 0x95, 0x99, 0x9d, 0xa1, 0xa5
-    };
+    pairingChannelIdx = 0;
 
-    pairingChannelIdx = sizeof(channels) - 1;
-
-    for (size_t i = 0; i < sizeof(channels); i++)
+    for (size_t i = 0; i < CHANNEL_COUNT; i++)
     {
-        if (channels[i] == currentChannel)
+        if (CHANNELS[i].channel == currentChannel)
         {
             pairingChannelIdx = i;
             break;
@@ -1150,31 +1174,23 @@ void Mt76::resetPairingChannelScan()
 
 bool Mt76::advancePairingChannel()
 {
-    static const uint8_t channels[] = {
-        0x01, 0x06, 0x0b, 0x24, 0x28, 0x2c,
-        0x30, 0x95, 0x99, 0x9d, 0xa1, 0xa5
-    };
-    static const uint8_t bandwidths[] = {
-        0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 2
-    };
-    static const bool scans[] = {
-        true, true, true, true, false, true,
-        false, true, false, true, false, false
-    };
+    // Moves on even if the switch fails, so one bad channel cannot stall it.
+    pairingChannelIdx = (pairingChannelIdx + 1) % CHANNEL_COUNT;
 
-    pairingChannelIdx = (pairingChannelIdx + 1) %
-        (sizeof(channels) / sizeof(channels[0]));
+    const Channel &next = CHANNELS[pairingChannelIdx];
 
-    Log::info(
-        "Pairing: switching to channel 0x%02x",
-        channels[pairingChannelIdx]
-    );
+    if (!configureChannel(
+        next.channel,
+        static_cast<McuChannelBandwidth>(next.bandwidth),
+        next.scan
+    )) {
+        return false;
+    }
 
-    return configureChannel(
-        channels[pairingChannelIdx],
-        static_cast<McuChannelBandwidth>(bandwidths[pairingChannelIdx]),
-        scans[pairingChannelIdx]
-    );
+    Log::debug("Pairing: switched to channel 0x%02x", next.channel);
+
+    // The beacon names the channel, so it has to follow the switch.
+    return writeBeacon(true);
 }
 
 bool Mt76::setPairingStatus(bool enable)
@@ -1187,7 +1203,10 @@ bool Mt76::setPairingStatus(bool enable)
         return false;
     }
 
-    if (!setLedMode(enable ? MT_LED_BLINK : MT_LED_ON))
+    // Pairing can also end without a controller, when it times out.
+    LedMode led = connectedClients ? MT_LED_ON : MT_LED_OFF;
+
+    if (!setLedMode(enable ? MT_LED_BLINK : led))
     {
         Log::error("Failed to set LED mode");
 
@@ -1441,21 +1460,17 @@ bool Mt76::initChannels()
     // Configure each individual channel
     // Power for channels 0x24 - 0x30 gets increased by the original driver
     // It sometimes even exceeds the absolute maximum of 0x2f
-    if (!configureChannel(0x01, MT_CH_BW_20, true) ||
-        !configureChannel(0x06, MT_CH_BW_20, true) ||
-        !configureChannel(0x0b, MT_CH_BW_20, true) ||
-        !configureChannel(0x24, MT_CH_BW_40, true) ||
-        !configureChannel(0x28, MT_CH_BW_40, false) ||
-        !configureChannel(0x2c, MT_CH_BW_40, true) ||
-        !configureChannel(0x30, MT_CH_BW_40, false) ||
-        !configureChannel(0x95, MT_CH_BW_80, true) ||
-        !configureChannel(0x99, MT_CH_BW_80, false) ||
-        !configureChannel(0x9d, MT_CH_BW_80, true) ||
-        !configureChannel(0xa1, MT_CH_BW_80, false) ||
-        !configureChannel(0xa5, MT_CH_BW_80, false))
+    for (const Channel &channel : CHANNELS)
     {
-        controlWrite(MT_RX_FILTR_CFG, 0x017f17);
-        return false;
+        if (!configureChannel(
+            channel.channel,
+            static_cast<McuChannelBandwidth>(channel.bandwidth),
+            channel.scan
+        )) {
+            controlWrite(MT_RX_FILTR_CFG, 0x017f17);
+
+            return false;
+        }
     }
 
     controlWrite(MT_RX_FILTR_CFG, 0x017f17);

@@ -583,7 +583,7 @@ private:
     uint16_t connectedClients = 0;
     uint8_t currentChannel = 0;
     McuChannelBandwidth currentBandwidth = MT_CH_BW_20;
-    uint8_t pairingChannelIdx = 0;
+    size_t pairingChannelIdx = 0;
 };
 
 class Mt76Exception : public std::runtime_error

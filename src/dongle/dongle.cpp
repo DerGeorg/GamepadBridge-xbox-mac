@@ -23,6 +23,13 @@
 #include <cstdio>
 #include <string>
 
+namespace
+{
+    // Both as in xone.
+    const auto PAIRING_TIMEOUT = std::chrono::seconds(60);
+    const auto PAIRING_SCAN_INTERVAL = std::chrono::seconds(2);
+}
+
 Dongle::Dongle(
     std::unique_ptr<UsbDevice> usbDevice
 ) : Mt76(std::move(usbDevice)), stopThread(false)
@@ -49,26 +56,94 @@ void Dongle::enablePairing()
 
 void Dongle::startPairing()
 {
-    Log::info("Pairing enabled");
+    const auto now = std::chrono::steady_clock::now();
+
+    // Asking again while it is on only gives it more time.
+    pairingDeadline = now + PAIRING_TIMEOUT;
+
+    if (pairingActive)
+    {
+        return;
+    }
 
     if (!setPairing(true))
     {
+        Log::error("Failed to enable pairing");
+
+        // It may have got halfway.
+        setPairing(false);
+
         return;
     }
 
     resetPairingChannelScan();
     pairingActive = true;
-    lastWlanRx = std::chrono::steady_clock::now();
+    lastWlanRx = now;
 }
 
 void Dongle::stopPairing()
 {
+    if (!pairingActive)
+    {
+        return;
+    }
+
     pairingActive = false;
 
     if (!setPairing(false))
     {
         Log::error("Failed to disable pairing");
     }
+}
+
+/*
+ * A controller looking for an adapter transmits on one channel at a time, so
+ * while pairing the adapter walks the channels until it hears one (xone
+ * commit 78a5bbf).
+ */
+void Dongle::servicePairing()
+{
+    if (!pairingActive)
+    {
+        return;
+    }
+
+    const auto now = std::chrono::steady_clock::now();
+
+    // Without an end, an adapter nobody pairs with would hop forever.
+    if (now >= pairingDeadline)
+    {
+        Log::info("No controller paired, giving up");
+        stopPairing();
+
+        return;
+    }
+
+    if (now - lastWlanRx < PAIRING_SCAN_INTERVAL)
+    {
+        return;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(controllerMutex);
+
+        // A connected controller stays on its channel, and leaving it would
+        // cut that controller off.
+        for (const std::unique_ptr<Controller> &controller : controllers)
+        {
+            if (controller)
+            {
+                return;
+            }
+        }
+    }
+
+    if (!advancePairingChannel())
+    {
+        Log::error("Failed to switch the pairing channel");
+    }
+
+    lastWlanRx = now;
 }
 
 void Dongle::post(std::function<void()> task)
@@ -114,18 +189,7 @@ void Dongle::usbThreadMain()
             handleBulkData(data);
         }
 
-        // While pairing, walk the channels so a searching controller is met
-        // on whichever channel it is transmitting on (xone commit 78a5bbf).
-        if (pairingActive)
-        {
-            const auto now = std::chrono::steady_clock::now();
-
-            if (now - lastWlanRx >= std::chrono::seconds(2))
-            {
-                advancePairingChannel();
-                lastWlanRx = now;
-            }
-        }
+        servicePairing();
 
         // Run work posted from other threads (e.g. pairing on a signal).
         for (;;)
@@ -354,15 +418,11 @@ void Dongle::handleWlanPacket(const Bytes &packet)
     uint8_t type = wlanFrame->frameControl.type;
     uint8_t subtype = wlanFrame->frameControl.subtype;
 
-    // Any management frame from a controller counts as radio activity: the
-    // pairing channel scan waits two seconds before switching again.
     if (type == MT_WLAN_MANAGEMENT)
     {
+        // Somebody is on this channel: the pairing scan waits before moving on.
         lastWlanRx = std::chrono::steady_clock::now();
-    }
 
-    if (type == MT_WLAN_MANAGEMENT)
-    {
         switch (subtype)
         {
             case MT_WLAN_ASSOCIATION_REQ:
