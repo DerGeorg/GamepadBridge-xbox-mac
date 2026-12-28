@@ -10,10 +10,10 @@
  * it is silently dropped, which looks exactly like a controller that sends
  * nothing.
  *
- * The descriptor is the one dumped from a physical controller (283 bytes,
- * unified BLE firmware), byte for byte, minus one section: the Share button.
- * That section is the difference between a 17-byte and a 16-byte report, and
- * the length decides how SDL reads the buttons — see XboxBtButton.
+ * The descriptor is the one dumped from a physical Xbox Series X|S controller
+ * (283 bytes; xpadneo, docs/descriptors/xbxs.md), byte for byte. Up to 1.2.2
+ * this was a different one, with 12 buttons instead of 15 — see XboxBtButton
+ * for what that cost.
  */
 
 #pragma once
@@ -24,48 +24,50 @@
 #include <stdint.h>
 #include <string.h>
 
-#include <vector>
-
 static const uint8_t kXboxBtReportDescriptor[] =
 {
     0x05, 0x01, 0x09, 0x05, 0xa1, 0x01, 0x85, 0x01, 0x09, 0x01,
     0xa1, 0x00, 0x09, 0x30, 0x09, 0x31, 0x15, 0x00, 0x27, 0xff,
     0xff, 0x00, 0x00, 0x95, 0x02, 0x75, 0x10, 0x81, 0x02, 0xc0,
-    0x09, 0x01, 0xa1, 0x00, 0x09, 0x33, 0x09, 0x34, 0x15, 0x00,
+    0x09, 0x01, 0xa1, 0x00, 0x09, 0x32, 0x09, 0x35, 0x15, 0x00,
     0x27, 0xff, 0xff, 0x00, 0x00, 0x95, 0x02, 0x75, 0x10, 0x81,
-    0x02, 0xc0, 0x05, 0x01, 0x09, 0x32, 0x15, 0x00, 0x26, 0xff,
+    0x02, 0xc0, 0x05, 0x02, 0x09, 0xc5, 0x15, 0x00, 0x26, 0xff,
     0x03, 0x95, 0x01, 0x75, 0x0a, 0x81, 0x02, 0x15, 0x00, 0x25,
-    0x00, 0x75, 0x06, 0x95, 0x01, 0x81, 0x03, 0x05, 0x01, 0x09,
-    0x35, 0x15, 0x00, 0x26, 0xff, 0x03, 0x95, 0x01, 0x75, 0x0a,
+    0x00, 0x75, 0x06, 0x95, 0x01, 0x81, 0x03, 0x05, 0x02, 0x09,
+    0xc4, 0x15, 0x00, 0x26, 0xff, 0x03, 0x95, 0x01, 0x75, 0x0a,
     0x81, 0x02, 0x15, 0x00, 0x25, 0x00, 0x75, 0x06, 0x95, 0x01,
     0x81, 0x03, 0x05, 0x01, 0x09, 0x39, 0x15, 0x01, 0x25, 0x08,
     0x35, 0x00, 0x46, 0x3b, 0x01, 0x66, 0x14, 0x00, 0x75, 0x04,
     0x95, 0x01, 0x81, 0x42, 0x75, 0x04, 0x95, 0x01, 0x15, 0x00,
     0x25, 0x00, 0x35, 0x00, 0x45, 0x00, 0x65, 0x00, 0x81, 0x03,
-    0x05, 0x09, 0x19, 0x01, 0x29, 0x0c, 0x15, 0x00, 0x25, 0x01,
-    0x75, 0x01, 0x95, 0x0c, 0x81, 0x02, 0x15, 0x00, 0x25, 0x00,
-    0x75, 0x01, 0x95, 0x04, 0x81, 0x03, 0x05, 0x0f, 0x09, 0x21,
-    0x85, 0x03, 0xa1, 0x02, 0x09, 0x97, 0x15, 0x00, 0x25, 0x01,
-    0x75, 0x04, 0x95, 0x01, 0x91, 0x02, 0x15, 0x00, 0x25, 0x00,
-    0x75, 0x04, 0x95, 0x01, 0x91, 0x03, 0x09, 0x70, 0x15, 0x00,
-    0x25, 0x64, 0x75, 0x08, 0x95, 0x04, 0x91, 0x02, 0x09, 0x50,
-    0x66, 0x01, 0x10, 0x55, 0x0e, 0x15, 0x00, 0x26, 0xff, 0x00,
-    0x75, 0x08, 0x95, 0x01, 0x91, 0x02, 0x09, 0xa7, 0x15, 0x00,
-    0x26, 0xff, 0x00, 0x75, 0x08, 0x95, 0x01, 0x91, 0x02, 0x65,
-    0x00, 0x55, 0x00, 0x09, 0x7c, 0x15, 0x00, 0x26, 0xff, 0x00,
-    0x75, 0x08, 0x95, 0x01, 0x91, 0x02, 0xc0, 0xc0
+    0x05, 0x09, 0x19, 0x01, 0x29, 0x0f, 0x15, 0x00, 0x25, 0x01,
+    0x75, 0x01, 0x95, 0x0f, 0x81, 0x02, 0x15, 0x00, 0x25, 0x00,
+    0x75, 0x01, 0x95, 0x01, 0x81, 0x03, 0x05, 0x0c, 0x0a, 0xb2,
+    0x00, 0x15, 0x00, 0x25, 0x01, 0x95, 0x01, 0x75, 0x01, 0x81,
+    0x02, 0x15, 0x00, 0x25, 0x00, 0x75, 0x07, 0x95, 0x01, 0x81,
+    0x03, 0x05, 0x0f, 0x09, 0x21, 0x85, 0x03, 0xa1, 0x02, 0x09,
+    0x97, 0x15, 0x00, 0x25, 0x01, 0x75, 0x04, 0x95, 0x01, 0x91,
+    0x02, 0x15, 0x00, 0x25, 0x00, 0x75, 0x04, 0x95, 0x01, 0x91,
+    0x03, 0x09, 0x70, 0x15, 0x00, 0x25, 0x64, 0x75, 0x08, 0x95,
+    0x04, 0x91, 0x02, 0x09, 0x50, 0x66, 0x01, 0x10, 0x55, 0x0e,
+    0x15, 0x00, 0x26, 0xff, 0x00, 0x75, 0x08, 0x95, 0x01, 0x91,
+    0x02, 0x09, 0xa7, 0x15, 0x00, 0x26, 0xff, 0x00, 0x75, 0x08,
+    0x95, 0x01, 0x91, 0x02, 0x65, 0x00, 0x55, 0x00, 0x09, 0x7c,
+    0x15, 0x00, 0x26, 0xff, 0x00, 0x75, 0x08, 0x95, 0x01, 0x91,
+    0x02, 0xc0, 0xc0
 };
 
 /*
- * Input report 0x01 — 16 bytes including the report ID:
+ * Input report 0x01 — 17 bytes including the report ID:
  *
  *   0      report ID (always 1)
  *   1-4    X, Y            uint16, 0..65535, centre 32768, 0 = left / up
- *   5-8    Rx, Ry          uint16, same convention
- *   9-10   Z   (left trigger)   10 bits used, 0..1023, 6 bits padding
- *   11-12  Rz  (right trigger)  same
+ *   5-8    Z, Rz           uint16, same convention (right stick)
+ *   9-10   Brake       (left trigger)   10 bits used, 0..1023, 6 bits padding
+ *   11-12  Accelerator (right trigger)  same
  *   13     hat switch      low nibble, 0 = centred (null), 1..8 = N..NW
- *   14-15  buttons         low 12 bits
+ *   14-15  buttons         low 15 bits, with gaps: see XboxBtButton
+ *   16     share           bit 0, on no controller the adapter supports
  */
 typedef struct __attribute__((packed))
 {
@@ -78,52 +80,49 @@ typedef struct __attribute__((packed))
     uint16_t rightTrigger;
     uint8_t  hat;
     uint16_t buttons;
+    uint8_t  share;
 } XboxBtReport;
 
 /*
- * Button bit positions: consecutive, A to RS.
+ * Button bit positions: the real controller's, with gaps.
  *
- * Two kinds of reader see this report, and both ignore the button usages in
- * the descriptor and read fixed bit positions instead:
+ * Three kinds of reader see this report, and none asks the descriptor what a
+ * single bit means:
  *
- *   GameController.framework reads the button field consecutively — bit N is
- *   the Nth of A, B, X, Y, LB, RB, View, Menu, LS, RS. Measured with
- *   tools/gc-probe.m; a descriptor declaring different usages for the same
- *   bits changed nothing.
+ *   GameController.framework reads the gaps with this descriptor. With the one
+ *   used up to 1.2.2 (12 buttons) it read the field consecutively. Both
+ *   measured with tools/gc-probe.m; how it decides is not known.
  *
- *   SDL — and with it Wine/CrossOver and Steam Input — picks one of two
- *   layouts by the LENGTH of the report (SDL_hidapi_xboxone.c,
- *   HIDAPI_DriverXboxOneBluetooth_HandleStatePacket):
+ *   SDL — and with it Wine/CrossOver and Steam Input — goes by the LENGTH of
+ *   the report (SDL_hidapi_xboxone.c): 16 bytes consecutive, more than that
+ *   with gaps.
  *
- *     size == 16   HandleButtons16   consecutive, the same as GameController
- *     size  > 16   HandleButtons     with gaps: X 0x08, Y 0x10, LB 0x40, ...
+ *   Unity's Input System finds the pad by its product name and always reads
+ *   the gaps (XInputControllerWirelessOSXStateV2).
  *
- * With the Share button the report was 17 bytes, so SDL read it with gaps
- * while GameController read it consecutively: in PlateUp! under CrossOver, Y
- * arrived as X and Menu as RB, and the game could not be paused. Moving the
- * bits to the gapped positions fixed SDL and broke GameController the other
- * way round. Dropping the Share byte makes the report 16 bytes, and then both
- * readers agree.
+ * So descriptor, length and positions only work together. docs/PORTING.md has
+ * the layouts that failed, and how.
  *
- * The Xbox button is not in this report. macOS and SDL both read it from a
- * report of its own — see XboxBtGuideReport below.
+ * The Xbox button opens the Games app from bit 12, as on the real pad. Up to
+ * 1.2.2 it needed a report of its own.
  */
 enum XboxBtButton
 {
     XBT_BTN_A    = 1u << 0,
     XBT_BTN_B    = 1u << 1,
-    XBT_BTN_X    = 1u << 2,
-    XBT_BTN_Y    = 1u << 3,
-    XBT_BTN_LB   = 1u << 4,
-    XBT_BTN_RB   = 1u << 5,
-    XBT_BTN_VIEW = 1u << 6,
-    XBT_BTN_MENU = 1u << 7,
-    XBT_BTN_LS   = 1u << 8,
-    XBT_BTN_RS   = 1u << 9,
+    XBT_BTN_X    = 1u << 3,
+    XBT_BTN_Y    = 1u << 4,
+    XBT_BTN_LB   = 1u << 6,
+    XBT_BTN_RB   = 1u << 7,
+    XBT_BTN_VIEW = 1u << 10,
+    XBT_BTN_MENU = 1u << 11,
+    XBT_BTN_XBOX = 1u << 12,
+    XBT_BTN_LS   = 1u << 13,
+    XBT_BTN_RS   = 1u << 14,
 };
 
 /*
- * GamepadState -> the 16-byte report. Kept here rather than in the backend so
+ * GamepadState -> the 17-byte report. Kept here rather than in the backend so
  * the test in test/xbox_bt/ exercises this exact code instead of a copy.
  */
 inline uint16_t xboxBtAxisRight(int16_t value)
@@ -163,6 +162,7 @@ inline XboxBtReport makeXboxBtReport(const GamepadState &s)
     if (s.bumperRight) b |= XBT_BTN_RB;
     if (s.select)      b |= XBT_BTN_VIEW;
     if (s.start)       b |= XBT_BTN_MENU;
+    if (s.guide)       b |= XBT_BTN_XBOX;
     if (s.thumbLeft)   b |= XBT_BTN_LS;
     if (s.thumbRight)  b |= XBT_BTN_RS;
     r.buttons = b;
@@ -221,65 +221,4 @@ inline bool parseXboxBtRumble(uint8_t reportId, const uint8_t *data,
     effect.repeat       = data[7];
 
     return true;
-}
-
-/*
- * Input report 0x02 — the Xbox button, on its own.
- *
- * Both readers take it from here. macOS: pressed, it opens the Games app,
- * exactly as with a real pad (measured, 1.1.0). SDL, and with it Steam and
- * CrossOver: HIDAPI_DriverXboxOneBluetooth_HandleGuidePacket reads a 16-byte
- * pad's Xbox button from report 2 and nowhere else (data[1] & 0x01).
- *
- * The descriptor dumped from the real controller has no report 2 — that
- * firmware sends the button inside report 1, in a slot that only exists at
- * 17 bytes — so it is declared here and added by makeXboxBtDescriptor().
- */
-static const uint8_t kXboxBtGuideItems[] =
-{
-    0x05, 0x0C,        // Usage Page (Consumer)
-    0x85, 0x02,        // Report ID (2)
-    0x0A, 0x23, 0x02,  // Usage (AC Home)
-    0x15, 0x00,        // Logical Minimum (0)
-    0x25, 0x01,        // Logical Maximum (1)
-    0x75, 0x01,        // Report Size (1)
-    0x95, 0x01,        // Report Count (1)
-    0x81, 0x02,        // Input (Data,Var,Abs)
-    0x75, 0x07,        // Report Size (7)
-    0x95, 0x01,        // Report Count (1)
-    0x81, 0x03,        // Input (Const,Var,Abs)
-};
-
-typedef struct __attribute__((packed))
-{
-    uint8_t reportId;   // always 2
-    uint8_t pressed;    // bit 0
-} XboxBtGuideReport;
-
-/*
- * The descriptor the pad is published with. The Xbox button's items go in
- * front of the last byte, the final End Collection: inside the game pad
- * rather than beside it, so the device keeps one top-level collection and is
- * still classified as a game pad.
- *
- * withGuide = false gives the plain dump, the layout up to 1.0.7 — only for
- * bisecting (GAMEPADBRIDGE_GUIDE=off).
- */
-inline std::vector<uint8_t> makeXboxBtDescriptor(bool withGuide = true)
-{
-    const uint8_t *begin = kXboxBtReportDescriptor;
-    const uint8_t *end = begin + sizeof(kXboxBtReportDescriptor);
-
-    if (!withGuide)
-    {
-        return std::vector<uint8_t>(begin, end);
-    }
-
-    std::vector<uint8_t> descriptor(begin, end - 1);
-
-    descriptor.insert(descriptor.end(), kXboxBtGuideItems,
-                      kXboxBtGuideItems + sizeof(kXboxBtGuideItems));
-    descriptor.push_back(0xC0);
-
-    return descriptor;
 }
