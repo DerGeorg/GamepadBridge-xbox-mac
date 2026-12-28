@@ -327,6 +327,18 @@ macOS $min, the app promises $WANT_MIN"
     done
 done
 
+# A libSystem function newer than the minimum macOS is linked weakly: the app
+# starts here and jumps to address 0 on an older system. 1.2.1 went out like
+# that with pipe2, from libusb, and crashed on launch on macOS 15 and 26.
+for arch in arm64 x86_64; do
+    symbols="$(nm -arch "$arch" -m "$APP/Contents/MacOS/GamepadBridge")"
+    newer="$(awk '/weak external/ && /from libSystem/' <<< "$symbols")"
+
+    [ -z "$newer" ] || die "the app ($arch) uses functions that macOS \
+$WANT_MIN does not have:
+$newer"
+done
+
 echo "  entitlements, hardened runtime, timestamp and dependencies all check out"
 echo "  runs on macOS $WANT_MIN and newer, Apple silicon and Intel"
 

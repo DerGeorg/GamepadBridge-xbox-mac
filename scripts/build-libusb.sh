@@ -30,7 +30,7 @@ TARGET="$(sed -n 's/^set(CMAKE_OSX_DEPLOYMENT_TARGET "\([^"]*\)".*/\1/p' \
 [ -n "$TARGET" ] || die "no CMAKE_OSX_DEPLOYMENT_TARGET in CMakeLists.txt"
 
 STAMP="$DEST/.built-for"
-WANT="$LIBUSB_VERSION macos-$TARGET arm64+x86_64"
+WANT="$LIBUSB_VERSION macos-$TARGET arm64+x86_64 no-pipe2"
 
 if [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$WANT" ] \
     && [ "${1:-}" != "--force" ]; then
@@ -57,11 +57,16 @@ echo "Building for macOS $TARGET, arm64 and x86_64..."
 
 # The release tarball ships a generated configure script, so no autotools.
 # Dependency tracking has to be off for a build with two -arch flags.
+#
+# configure only asks whether pipe2 links, not since when it exists. The
+# macOS 27 SDK has it, so libusb calls it, and on 15 and 26 that is a jump to
+# address 0 on launch (GitHub #3, #6). Without it libusb uses pipe + fcntl.
 (
     cd "$TMP/libusb-$LIBUSB_VERSION"
 
     CFLAGS="-O2 -arch arm64 -arch x86_64 -mmacosx-version-min=$TARGET" \
     LDFLAGS="-arch arm64 -arch x86_64 -mmacosx-version-min=$TARGET" \
+    ac_cv_func_pipe2=no \
         ./configure --prefix="$DEST" --disable-shared --enable-static \
         --disable-dependency-tracking > "$TMP/configure.log" 2>&1 \
         || { tail -30 "$TMP/configure.log"; exit 1; }

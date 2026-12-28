@@ -72,7 +72,7 @@ public:
         uint16_t length;
     };
 
-    UsbDevice(libusb_device *device, Terminate terminate);
+    UsbDevice(libusb_device *device, Terminate terminate, bool reset);
     virtual ~UsbDevice();
 
     void controlTransfer(ControlPacket packet, bool write);
@@ -134,6 +134,9 @@ public:
 
 private:
     std::atomic<bool> stopping{false};
+
+    // Whether the next getDevice() resets the device it opens.
+    bool resetNext = true;
 
     static int hotplugCallback(
         libusb_context *context,

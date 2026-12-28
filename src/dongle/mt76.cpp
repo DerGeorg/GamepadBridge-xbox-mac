@@ -23,6 +23,7 @@
 #include <chrono>
 #include <fstream>
 #include <cstdlib>
+#include <thread>
 
 #define BITS_PER_LONG (sizeof(long) * 8)
 #define BIT(nr) (1UL << (nr))
@@ -812,6 +813,27 @@
 #define MT_CH_POWER_MIN 0x00
 #define MT_CH_POWER_MAX 0x2f
 
+// Receive filters, the promiscuous one also hears unknown controllers
+#define RX_FILTER_NORMAL 0x017f17
+#define RX_FILTER_PROMISCUOUS 0x014f13
+
+// Power for channels 0x24 - 0x30 gets increased by the original driver
+// It sometimes even exceeds the absolute maximum of 0x2f
+const Mt76::Channel Mt76::CHANNELS[] = {
+    { 0x01, MT_CH_BW_20, true },
+    { 0x06, MT_CH_BW_20, true },
+    { 0x0b, MT_CH_BW_20, true },
+    { 0x24, MT_CH_BW_40, true },
+    { 0x28, MT_CH_BW_40, false },
+    { 0x2c, MT_CH_BW_40, true },
+    { 0x30, MT_CH_BW_40, false },
+    { 0x95, MT_CH_BW_80, true },
+    { 0x99, MT_CH_BW_80, false },
+    { 0x9d, MT_CH_BW_80, true },
+    { 0xa1, MT_CH_BW_80, false },
+    { 0xa5, MT_CH_BW_80, false }
+};
+
 Mt76::Mt76(
     std::unique_ptr<UsbDevice> usbDevice
 ) : usbDevice(std::move(usbDevice))
@@ -873,6 +895,9 @@ Mt76::Mt76(
     {
         throw Mt76Exception("Failed to init channels");
     }
+
+    // Mandatory delay after a channel change (xone)
+    std::this_thread::sleep_for(std::chrono::seconds(1));
 
     if (!writeBeacon(false))
     {
@@ -1117,6 +1142,12 @@ bool Mt76::sendClientPacket(
 
 bool Mt76::setPairingStatus(bool enable)
 {
+    // While pairing, listen to controllers this adapter does not know yet
+    controlWrite(
+        MT_RX_FILTR_CFG,
+        enable ? RX_FILTER_PROMISCUOUS : RX_FILTER_NORMAL
+    );
+
     // Set the pairing status for the beacon
     if (!writeBeacon(enable))
     {
@@ -1125,7 +1156,9 @@ bool Mt76::setPairingStatus(bool enable)
         return false;
     }
 
-    if (!setLedMode(enable ? MT_LED_BLINK : MT_LED_ON))
+    const uint32_t idleLed = connectedClients ? MT_LED_ON : MT_LED_OFF;
+
+    if (!setLedMode(enable ? MT_LED_BLINK : idleLed))
     {
         Log::error("Failed to set LED mode");
 
@@ -1223,7 +1256,7 @@ bool Mt76::initRegisters()
     controlWrite(MT_TX_ALC_CFG_0, 0x3f3f1818);
     controlWrite(MT_TX_ALC_CFG_4, 0x0606);
     controlWrite(MT_PIFS_TX_CFG, 0x060fff);
-    controlWrite(MT_RX_FILTR_CFG, 0x017f17);
+    controlWrite(MT_RX_FILTR_CFG, RX_FILTER_NORMAL);
     controlWrite(MT_LEGACY_BASIC_RATE, 0x017f);
     controlWrite(MT_HT_BASIC_RATE, 0x8003);
     controlWrite(MT_PN_PAD_MODE, 0x02);
@@ -1371,23 +1404,71 @@ bool Mt76::calibrateCrystal()
     return true;
 }
 
+bool Mt76::selectChannel(size_t index, bool scan)
+{
+    const Channel &channel = CHANNELS[index];
+
+    if (!configureChannel(channel.number, channel.bandwidth, scan))
+    {
+        return false;
+    }
+
+    currentChannel = index;
+
+    return true;
+}
+
+bool Mt76::selectPairingChannel(size_t index)
+{
+    if (connectedClients != 0)
+    {
+        return true;
+    }
+
+    Log::info("Pairing: channel %d", CHANNELS[index].number);
+
+    // The beacon carries the channel
+    return selectChannel(index, CHANNELS[index].scan) && writeBeacon(true);
+}
+
+bool Mt76::nextPairingChannel()
+{
+    return selectPairingChannel((currentChannel + 1) % CHANNEL_COUNT);
+}
+
+bool Mt76::resetPairingChannel()
+{
+    // initChannels() ends on the last one
+    return selectPairingChannel(CHANNEL_COUNT - 1);
+}
+
 bool Mt76::initChannels()
 {
+    controlWrite(MT_RX_FILTR_CFG, RX_FILTER_PROMISCUOUS);
+
     // Configure each individual channel
-    // Power for channels 0x24 - 0x30 gets increased by the original driver
-    // It sometimes even exceeds the absolute maximum of 0x2f
-    configureChannel(0x01, MT_CH_BW_20, true);
-    configureChannel(0x06, MT_CH_BW_20, true);
-    configureChannel(0x0b, MT_CH_BW_20, true);
-    configureChannel(0x24, MT_CH_BW_40, true);
-    configureChannel(0x28, MT_CH_BW_40, false);
-    configureChannel(0x2c, MT_CH_BW_40, true);
-    configureChannel(0x30, MT_CH_BW_40, false);
-    configureChannel(0x95, MT_CH_BW_80, true);
-    configureChannel(0x99, MT_CH_BW_80, false);
-    configureChannel(0x9d, MT_CH_BW_80, true);
-    configureChannel(0xa1, MT_CH_BW_80, false);
-    configureChannel(0xa5, MT_CH_BW_80, false);
+    for (size_t i = 0; i < CHANNEL_COUNT; i++)
+    {
+        if (!selectChannel(i, CHANNELS[i].scan))
+        {
+            return false;
+        }
+    }
+
+    controlWrite(MT_RX_FILTR_CFG, RX_FILTER_NORMAL);
+
+    // Restart the radio on the channel it stays on, as xone does
+    if (!selectChannel(currentChannel, true) || !powerMode(RADIO_OFF))
+    {
+        return false;
+    }
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+
+    if (!powerMode(RADIO_ON) || !selectChannel(currentChannel, false))
+    {
+        return false;
+    }
 
     // List of wireless channel candidates
     const Bytes candidates = {
@@ -1415,6 +1496,13 @@ bool Mt76::initChannels()
     }
 
     return true;
+}
+
+void Mt76::patchRf()
+{
+    const uint32_t patch = controlRead(MT_RF_PATCH, MT_VEND_READ_CFG);
+
+    controlWrite(MT_RF_PATCH, patch & ~BIT(19), MT_VEND_WRITE_CFG);
 }
 
 bool Mt76::loadFirmware()
@@ -1449,12 +1537,9 @@ bool Mt76::loadFirmware()
     {
         Log::debug("Firmware already loaded, resetting...");
 
-        uint32_t patch = controlRead(MT_RF_PATCH, MT_VEND_READ_CFG);
-
-        patch &= ~BIT(19);
-
         // Mandatory for already initialized radios
-        controlWrite(MT_RF_PATCH, patch, MT_VEND_WRITE_CFG);
+        patchRf();
+
         controlWrite(MT_FW_RESET_IVB, 0, MT_VEND_DEV_MODE);
 
         // Wait for firmware to reset
@@ -1508,6 +1593,11 @@ bool Mt76::loadFirmware()
 
     // Load initial vector block (IVB)
     controlWrite(MT_FCE_DMA_ADDR, 0, MT_VEND_WRITE_CFG);
+
+    // Without this a freshly plugged-in adapter accepts every command but
+    // may never send a beacon (xone e0ab753)
+    patchRf();
+
     controlWrite(MT_FW_LOAD_IVB, 0, MT_VEND_DEV_MODE);
 
     // Wait for firmware to start
@@ -1585,12 +1675,12 @@ bool Mt76::writeBeacon(bool pairing)
     const Bytes broadcastAddress = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
 
     // Contains an information element (ID: 0xdd, Length: 0x10)
-    // Probably includes the selected channel pair
+    // Includes the channel the radio is on (xone)
     const Bytes data = {
         0xdd, 0x10, 0x00, 0x50,
         0xf2, 0x11, 0x01, 0x10,
         pairing, 0xa5, 0x30, 0x99,
-        0x00, 0x00, 0x00, 0x00,
+        CHANNELS[currentChannel].number, 0x00, 0x00, 0x00,
         0x00, 0x00
     };
 

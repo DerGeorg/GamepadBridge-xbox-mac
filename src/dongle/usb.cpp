@@ -36,7 +36,8 @@ struct UsbDevice::Reader
 
 UsbDevice::UsbDevice(
     libusb_device *device,
-    Terminate terminate
+    Terminate terminate,
+    bool reset
 ) : terminate(terminate)
 {
     Log::debug("Opening device...");
@@ -48,22 +49,29 @@ UsbDevice::UsbDevice(
         throw UsbException("Error opening device", error);
     }
 
+    // No destructor runs when a constructor throws, so close it here.
+    auto fail = [this](const char *message, int error) {
+        libusb_close(handle);
+
+        throw UsbException(message, error);
+    };
+
     /*
      * macOS re-enumerates on reset: the dongle drops off the bus and comes
      * back as a new device, which invalidates this handle. libusb reports that
      * as NOT_FOUND. It is not fatal — discovery simply has to run again — so
      * report it as a retryable condition instead of killing the process.
      */
-    error = libusb_reset_device(handle);
+    error = reset ? libusb_reset_device(handle) : LIBUSB_SUCCESS;
 
     if (error == LIBUSB_ERROR_NOT_FOUND || error == LIBUSB_ERROR_NO_DEVICE)
     {
-        throw UsbException("Device re-enumerated after reset", error);
+        fail("Device re-enumerated after reset", error);
     }
 
     if (error)
     {
-        throw UsbException("Error resetting device", error);
+        fail("Error resetting device", error);
     }
 
     /*
@@ -80,7 +88,7 @@ UsbDevice::UsbDevice(
 
     if (error)
     {
-        throw UsbException("Error reading configuration", error);
+        fail("Error reading configuration", error);
     }
 
     if (configuration != 1)
@@ -89,7 +97,7 @@ UsbDevice::UsbDevice(
 
         if (error)
         {
-            throw UsbException("Error setting configuration", error);
+            fail("Error setting configuration", error);
         }
     }
 
@@ -97,7 +105,7 @@ UsbDevice::UsbDevice(
 
     if (error)
     {
-        throw UsbException("Error claiming interface", error);
+        fail("Error claiming interface", error);
     }
 }
 
@@ -338,6 +346,12 @@ std::unique_ptr<UsbDevice> UsbDeviceManager::getDevice(
     std::initializer_list<HardwareId> ids,
     UsbDevice::Terminate terminate
 ) {
+    // A device that is already plugged in would be opened even now.
+    if (stopping)
+    {
+        return nullptr;
+    }
+
     std::vector<libusb_hotplug_callback_handle> handles(ids.size());
     size_t counter = 0;
     libusb_device *device = nullptr;
@@ -390,10 +404,18 @@ std::unique_ptr<UsbDevice> UsbDeviceManager::getDevice(
         return nullptr;
     }
 
+    // Every other attempt goes without the reset: where macOS re-enumerates
+    // each time, resetting again would never leave a usable handle, and the
+    // attempt before has just reset the device anyway.
+    const bool reset = resetNext;
+
+    resetNext = !reset;
+
     // Pass ownership of device to caller
     return std::unique_ptr<UsbDevice>(new UsbDevice(
         device,
-        terminate
+        terminate,
+        reset
     ));
 }
 

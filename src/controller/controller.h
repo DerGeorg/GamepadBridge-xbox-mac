@@ -55,6 +55,10 @@ public:
     );
     ~Controller();
 
+    // False until the controller has said what it is, which it does right
+    // after connecting.
+    bool isAnnounced() const { return announced; }
+
     // On the USB thread only.
     void rumble(const RumbleEffect &effect);
 
@@ -81,6 +85,7 @@ private:
     GamepadState state;
 
     uint8_t batteryLevel = 0xff;
+    bool announced = false;
 };
 
 inline GipDevice::RumbleData Controller::gipRumble(const RumbleEffect &effect)

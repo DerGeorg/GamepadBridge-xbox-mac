@@ -30,6 +30,19 @@
 #include <queue>
 #include <functional>
 
+// How long pairing mode lasts, and how long it stays on a quiet channel.
+// Both as in xone.
+#define PAIRING_TIMEOUT std::chrono::seconds(60)
+#define PAIRING_CHANNEL_TIME std::chrono::seconds(2)
+
+// How long it waits on the channel it is on before it starts searching, so
+// that whatever paired without a search still pairs the same way.
+#define PAIRING_HOLD_TIME std::chrono::seconds(10)
+
+// Controllers announce themselves within a second of connecting. One that has
+// not after this long never will, and cannot pair until it is dropped.
+#define PAIRING_ANNOUNCE_TIME std::chrono::seconds(3)
+
 // Microsoft's vendor ID
 #define DONGLE_VID 0x045e
 
@@ -57,6 +70,12 @@ public:
 private:
     // Runs `task` on the USB thread, soon.
     void post(std::function<void()> task);
+
+    /* Pairing mode, USB thread only */
+    void startPairing();
+    void stopPairing();
+    void continuePairing();
+    void dropSilentControllers();
 
     static std::string formatAddress(const Bytes &address);
 
@@ -90,4 +109,9 @@ private:
     // long it had been quiet. Guarded by controllerMutex.
     std::array<std::chrono::steady_clock::time_point, MT_WCID_COUNT>
         lastPacket;
+
+    // Touched only from the USB thread.
+    bool pairing = false;
+    std::chrono::steady_clock::time_point pairingStarted;
+    std::chrono::steady_clock::time_point lastManagementFrame;
 };

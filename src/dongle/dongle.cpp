@@ -44,7 +44,70 @@ Dongle::~Dongle()
 
 void Dongle::enablePairing()
 {
-    post([this] { setPairingStatus(true); });
+    post([this] { startPairing(); });
+}
+
+void Dongle::startPairing()
+{
+    pairing = setPairingStatus(true);
+    pairingStarted = lastManagementFrame = std::chrono::steady_clock::now();
+}
+
+void Dongle::stopPairing()
+{
+    pairing = false;
+
+    if (!setPairingStatus(false))
+    {
+        Log::error("Failed to disable pairing");
+    }
+}
+
+void Dongle::dropSilentControllers()
+{
+    const auto now = std::chrono::steady_clock::now();
+
+    for (uint8_t wcid = 1; wcid <= MT_WCID_COUNT; wcid++)
+    {
+        bool silent;
+
+        {
+            std::lock_guard<std::mutex> lock(controllerMutex);
+
+            silent = controllers[wcid - 1] &&
+                !controllers[wcid - 1]->isAnnounced() &&
+                now - lastPacket[wcid - 1] >= PAIRING_ANNOUNCE_TIME;
+        }
+
+        if (silent)
+        {
+            handleControllerDisconnect(wcid, "never announced itself");
+        }
+    }
+}
+
+void Dongle::continuePairing()
+{
+    dropSilentControllers();
+
+    const auto now = std::chrono::steady_clock::now();
+
+    if (now - pairingStarted >= PAIRING_TIMEOUT)
+    {
+        Log::info("No controller asked to pair");
+        resetPairingChannel();
+        stopPairing();
+    }
+
+    // Some controllers never come by the channel the adapter is on, so go
+    // looking for them.
+    else if (
+        now - pairingStarted >= PAIRING_HOLD_TIME &&
+        now - lastManagementFrame >= PAIRING_CHANNEL_TIME
+    ) {
+        nextPairingChannel();
+        lastManagementFrame = now;
+    }
 }
 
 void Dongle::post(std::function<void()> task)
@@ -88,6 +151,11 @@ void Dongle::usbThreadMain()
             inbound.pop();
 
             handleBulkData(data);
+        }
+
+        if (pairing)
+        {
+            continuePairing();
         }
 
         // Run work posted from other threads (e.g. pairing on a signal).
@@ -247,12 +315,7 @@ void Dongle::handleControllerPair(Bytes address, const Bytes &packet)
         return;
     }
 
-    if (!setPairingStatus(false))
-    {
-        Log::error("Failed to disable pairing");
-
-        return;
-    }
+    stopPairing();
 
     Log::debug(
         "Controller paired: %s",
@@ -324,6 +387,9 @@ void Dongle::handleWlanPacket(const Bytes &packet)
 
     if (type == MT_WLAN_MANAGEMENT)
     {
+        // Someone is talking on this channel, so pairing stays on it.
+        lastManagementFrame = std::chrono::steady_clock::now();
+
         switch (subtype)
         {
             case MT_WLAN_ASSOCIATION_REQ:
@@ -381,7 +447,7 @@ void Dongle::handleBulkData(const Bytes &data)
         {
             case EVT_BUTTON_PRESS:
                 // Setting the pairing status doesn't require locking the mutex
-                setPairingStatus(true);
+                startPairing();
                 break;
 
             case EVT_PACKET_RX:

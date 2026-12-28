@@ -522,6 +522,13 @@ protected:
     /* MCU functions/commands */
     bool setPairingStatus(bool enable);
 
+    // Moves on to the next channel while pairing, unless a controller is
+    // connected: it would lose the adapter.
+    bool nextPairingChannel();
+
+    // Back to the channel the adapter starts on, under the same condition.
+    bool resetPairingChannel();
+
     Bytes macAddress;
     std::unique_ptr<UsbDevice> usbDevice;
 
@@ -533,6 +540,7 @@ private:
     bool initRegisters();
     bool calibrateCrystal();
     bool initChannels();
+    void patchRf();
     bool loadFirmware();
     bool loadFirmwarePart(
         uint32_t offset,
@@ -547,6 +555,8 @@ private:
     bool loadCr(McuCrMode mode);
     bool burstWrite(uint32_t index, const Bytes &values);
     bool calibrate(McuCalibration calibration, uint32_t value);
+    bool selectChannel(size_t index, bool scan);
+    bool selectPairingChannel(size_t index);
     bool configureChannel(
         uint8_t channel,
         McuChannelBandwidth bandwidth,
@@ -572,7 +582,20 @@ private:
     );
     Bytes efuseRead(uint8_t address, uint8_t index);
 
+    struct Channel
+    {
+        uint8_t number;
+        McuChannelBandwidth bandwidth;
+        bool scan;
+    };
+
+    static const size_t CHANNEL_COUNT = 12;
+    static const Channel CHANNELS[CHANNEL_COUNT];
+
     uint16_t connectedClients = 0;
+
+    // The channel the radio is on, as an index into CHANNELS.
+    size_t currentChannel = 0;
 };
 
 class Mt76Exception : public std::runtime_error
