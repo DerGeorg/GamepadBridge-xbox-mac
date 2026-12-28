@@ -30,7 +30,10 @@ TARGET="$(sed -n 's/^set(CMAKE_OSX_DEPLOYMENT_TARGET "\([^"]*\)".*/\1/p' \
 [ -n "$TARGET" ] || die "no CMAKE_OSX_DEPLOYMENT_TARGET in CMakeLists.txt"
 
 STAMP="$DEST/.built-for"
-WANT="$LIBUSB_VERSION macos-$TARGET arm64+x86_64"
+# Part of the stamp: raise it when the build flags below change, so that a
+# libusb built the old way is not mistaken for a current one.
+RECIPE=2
+WANT="$LIBUSB_VERSION macos-$TARGET arm64+x86_64 recipe-$RECIPE"
 
 if [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$WANT" ] \
     && [ "${1:-}" != "--force" ]; then
@@ -57,10 +60,18 @@ echo "Building for macOS $TARGET, arm64 and x86_64..."
 
 # The release tarball ships a generated configure script, so no autotools.
 # Dependency tracking has to be off for a build with two -arch flags.
+#
+# configure only asks whether the SDK has a function, not whether the
+# deployment target does. The macOS 27 SDK has pipe2(), so libusb would call it
+# without a check, and on anything older it is a NULL pointer: libusb_init()
+# crashes. Answering "no" up front makes libusb use pipe() and fcntl().
+# -Werror=unguarded-availability-new turns the next such function into a build
+# error instead of a crash on somebody else's Mac.
 (
     cd "$TMP/libusb-$LIBUSB_VERSION"
 
-    CFLAGS="-O2 -arch arm64 -arch x86_64 -mmacosx-version-min=$TARGET" \
+    ac_cv_func_pipe2=no \
+    CFLAGS="-O2 -arch arm64 -arch x86_64 -mmacosx-version-min=$TARGET -Werror=unguarded-availability-new" \
     LDFLAGS="-arch arm64 -arch x86_64 -mmacosx-version-min=$TARGET" \
         ./configure --prefix="$DEST" --disable-shared --enable-static \
         --disable-dependency-tracking > "$TMP/configure.log" 2>&1 \
