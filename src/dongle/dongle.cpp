@@ -63,20 +63,48 @@ void Dongle::stopPairing()
     }
 }
 
+void Dongle::dropSilentControllers()
+{
+    const auto now = std::chrono::steady_clock::now();
+
+    for (uint8_t wcid = 1; wcid <= MT_WCID_COUNT; wcid++)
+    {
+        bool silent;
+
+        {
+            std::lock_guard<std::mutex> lock(controllerMutex);
+
+            silent = controllers[wcid - 1] &&
+                !controllers[wcid - 1]->isAnnounced() &&
+                now - lastPacket[wcid - 1] >= PAIRING_ANNOUNCE_TIME;
+        }
+
+        if (silent)
+        {
+            handleControllerDisconnect(wcid, "never announced itself");
+        }
+    }
+}
+
 void Dongle::continuePairing()
 {
+    dropSilentControllers();
+
     const auto now = std::chrono::steady_clock::now();
 
     if (now - pairingStarted >= PAIRING_TIMEOUT)
     {
         Log::info("No controller asked to pair");
+        resetPairingChannel();
         stopPairing();
     }
 
-    // A controller asks on one channel at a time and may never come by the
-    // one the adapter is on, so go looking for it.
-    else if (now - lastManagementFrame >= PAIRING_CHANNEL_TIME)
-    {
+    // Some controllers never come by the channel the adapter is on, so go
+    // looking for them.
+    else if (
+        now - pairingStarted >= PAIRING_HOLD_TIME &&
+        now - lastManagementFrame >= PAIRING_CHANNEL_TIME
+    ) {
         nextPairingChannel();
         lastManagementFrame = now;
     }

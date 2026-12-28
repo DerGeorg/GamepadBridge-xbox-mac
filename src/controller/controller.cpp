@@ -64,6 +64,8 @@ Controller::~Controller()
 
 void Controller::deviceAnnounced(uint8_t /*id*/, const AnnounceData *announce)
 {
+    announced = true;
+
     Log::info("Device announced, product id: %04x", announce->productId);
     Log::debug(
         "Firmware version: %d.%d.%d.%d",

@@ -35,6 +35,14 @@
 #define PAIRING_TIMEOUT std::chrono::seconds(60)
 #define PAIRING_CHANNEL_TIME std::chrono::seconds(2)
 
+// How long it waits on the channel it is on before it starts searching, so
+// that whatever paired without a search still pairs the same way.
+#define PAIRING_HOLD_TIME std::chrono::seconds(10)
+
+// Controllers announce themselves within a second of connecting. One that has
+// not after this long never will, and cannot pair until it is dropped.
+#define PAIRING_ANNOUNCE_TIME std::chrono::seconds(3)
+
 // Microsoft's vendor ID
 #define DONGLE_VID 0x045e
 
@@ -67,6 +75,7 @@ private:
     void startPairing();
     void stopPairing();
     void continuePairing();
+    void dropSilentControllers();
 
     static std::string formatAddress(const Bytes &address);
 

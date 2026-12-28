@@ -1418,17 +1418,28 @@ bool Mt76::selectChannel(size_t index, bool scan)
     return true;
 }
 
-bool Mt76::nextPairingChannel()
+bool Mt76::selectPairingChannel(size_t index)
 {
     if (connectedClients != 0)
     {
         return true;
     }
 
-    const size_t next = (currentChannel + 1) % CHANNEL_COUNT;
+    Log::info("Pairing: channel %d", CHANNELS[index].number);
 
     // The beacon carries the channel
-    return selectChannel(next, CHANNELS[next].scan) && writeBeacon(true);
+    return selectChannel(index, CHANNELS[index].scan) && writeBeacon(true);
+}
+
+bool Mt76::nextPairingChannel()
+{
+    return selectPairingChannel((currentChannel + 1) % CHANNEL_COUNT);
+}
+
+bool Mt76::resetPairingChannel()
+{
+    // initChannels() ends on the last one
+    return selectPairingChannel(CHANNEL_COUNT - 1);
 }
 
 bool Mt76::initChannels()

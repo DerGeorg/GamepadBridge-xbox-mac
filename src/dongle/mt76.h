@@ -526,6 +526,9 @@ protected:
     // connected: it would lose the adapter.
     bool nextPairingChannel();
 
+    // Back to the channel the adapter starts on, under the same condition.
+    bool resetPairingChannel();
+
     Bytes macAddress;
     std::unique_ptr<UsbDevice> usbDevice;
 
@@ -553,6 +556,7 @@ private:
     bool burstWrite(uint32_t index, const Bytes &values);
     bool calibrate(McuCalibration calibration, uint32_t value);
     bool selectChannel(size_t index, bool scan);
+    bool selectPairingChannel(size_t index);
     bool configureChannel(
         uint8_t channel,
         McuChannelBandwidth bandwidth,
