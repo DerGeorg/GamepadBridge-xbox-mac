@@ -185,12 +185,9 @@ macOS doesn't use produces no event at all, so counting lines quietly shifts
 everything after it and turns one wrong bit into a plausible-looking wrong
 answer.
 
-The **Xbox button** is not in the gamepad report at all. At 16 bytes the
-profile has no slot for it, so it goes in a report of its own, report 2 — the
-one place SDL reads it from, and macOS takes it from there too: pressed, it
-opens the Games app like a real pad. `gc-probe watch` lists whether the pad
-has a Home button but does not see the press, because the system keeps it.
-`GAMEPADBRIDGE_GUIDE=off` publishes the descriptor without it, for bisecting.
+The **Xbox button** sits on bit 12, as on the real pad: pressed, it opens the
+Games app. `gc-probe watch` lists whether the pad has a Home button but does not
+see the press, because the system keeps it.
 
 Apple explicitly does not guarantee that presenting a virtual device this way
 keeps working across macOS releases.

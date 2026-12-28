@@ -176,7 +176,7 @@ things made that harder than it looks, and both produced confident wrong
 answers before being spotted:
 
 - **A press with no event is data too.** Of the twelve buttons the descriptor
-  declares, macOS uses ten; bits 10 and 11 produce nothing. Reading a sweep by
+  declared then, macOS used ten; bits 10 and 11 produced nothing. Reading a sweep by
   position therefore shifts every later step. Two separate readings of the same
   data looked like a left/right stick-click swap, when the real error was
   assuming Guide occupied bit 8 and pushing the stick clicks one place along.
@@ -190,38 +190,38 @@ the same format as the driver's log, so the two logs correlate directly rather
 than by counting lines.
 
 
-### Two readers, one report — and the byte that decides
+### Three readers, one report
 
 The button layout was measured against `GameController.framework` and was
 right there. It was still wrong in PlateUp! running under CrossOver: Y
 arrived as X and Menu as RB, so the game could not be paused.
 
-The report has two kinds of reader, and **neither uses the button usages in
-the descriptor**. Both read fixed bit positions:
+Three kinds of reader see the report. All of them use fixed bit positions, and
+they choose them in different ways:
 
 | Reader | Used by | Reads the buttons |
 |---|---|---|
-| `GameController.framework` | System Settings, Apple-native ports | consecutively: bit *n* is the *n*-th of A, B, X, Y, LB, RB, View, Menu, LS, RS |
-| SDL (`SDL_hidapi_xboxone.c`) | Wine/CrossOver, Steam Input | **depends on the report's length** |
+| `GameController.framework` | System Settings, Apple-native ports | depends on the descriptor |
+| SDL (`SDL_hidapi_xboxone.c`) | Wine/CrossOver, Steam Input | depends on the report's **length**: 16 bytes consecutive, more than that with gaps |
+| Unity Input System (`XboxGamepadMacOS.cs`) | native Unity games | always with gaps, once the product name matches `Xbox.*Wireless Controller` |
 
-SDL's `HIDAPI_DriverXboxOneBluetooth_HandleStatePacket` picks the button
-layout by size. At exactly 16 bytes it calls `HandleButtons16` — consecutive,
-the same as GameController. Above 16 it calls `HandleButtons`, the layout of
-newer firmware, with gaps (X at `0x08`, Y at `0x10`, LB at `0x40`, View and Menu
-in the second byte). Sticks, triggers and the hat are parsed identically
-either way.
+"Consecutive" is A, B, X, Y, LB, RB, View, Menu, LS, RS on bits 0 to 9. "With
+gaps" is what a real Series X|S controller sends: X on 3, Y on 4, LB on 6, RB on
+7, View on 10, Menu on 11, LS on 13, RS on 14. Sticks, triggers and the hat are
+in the same place either way.
 
-With the Share button the report was 17 bytes, so the two readers disagreed on
-every button except A and B. Dropping the Share byte makes it 16, and then they
-agree. The descriptor is otherwise the real controller's, byte for byte.
+| Version | Descriptor | Report | Result |
+|---|---|---|---|
+| 1.0.0–1.0.6 | 12 buttons + Share | 17 bytes, consecutive | GameController right, SDL wrong (PlateUp!) |
+| never released | 12 buttons, gapped usages | 17 bytes, gaps | SDL right, GameController wrong |
+| 1.0.7–1.2.2 | 12 buttons, no Share | 16 bytes, consecutive | both right, Unity wrong (Party Club: Y arrives as X) |
+| since | the real pad's, 15 buttons + Share | 17 bytes, gaps | right in GameController (gc-probe) and Unity (Party Club); right in SDL by its source |
 
-A first attempt moved the bits to SDL's gapped positions and declared each one
-individually in the descriptor, on the assumption that GameController reads
-usages. It does not: that attempt fixed SDL and scrambled GameController the
-other way round. The first measurement could not tell the two readings apart —
-consecutive bits with consecutive usages look the same under both — and the
-assumption was made anyway.
+The second attempt led to the conclusion that GameController always reads
+consecutively. That was too broad: it does so with that descriptor. Published
+byte for byte as the real controller has it, the same framework reads the gaps.
+What exactly it looks at is not known, so the descriptor stays a plain copy.
 
-`test/xbox_bt/main.cpp` models both readers, and is held to the record: it has
-to reproduce both observed failures — PlateUp's Y-as-X and Menu-as-RB, and
-gc-probe's scrambled list from the gapped attempt — or the model is wrong.
+`test/xbox_bt/main.cpp` models the readers, and is held to the record: it has
+to reproduce the observed failures — PlateUp's Y-as-X and Menu-as-RB, and
+gc-probe's scrambled list from the second attempt — or the model is wrong.

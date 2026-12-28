@@ -2,21 +2,24 @@
  * Copyright (C) 2026 GamepadBridge contributors
  * SPDX-License-Identifier: GPL-2.0-or-later
  *
- * Checks every button against BOTH readers of the Xbox Bluetooth report —
+ * Checks every button against all readers of the Xbox Bluetooth report —
  * and checks that the model of those readers matches what was observed.
  *
- * Two readers, both reading fixed bit positions, neither using the button
- * usages in the descriptor:
+ * The readers, all with fixed bit positions:
  *
- *   apple()  GameController.framework: the button field read consecutively.
- *            Measured with tools/gc-probe.m.
- *   sdl()    SDL, which Wine/CrossOver and Steam Input build on. Picks its
- *            layout by report LENGTH — copied from SDL_hidapi_xboxone.c.
+ *   gapped()       GameController.framework with today's descriptor, measured
+ *                  with tools/gc-probe.m. Unity's Input System with any
+ *                  descriptor, copied from XboxGamepadMacOS.cs
+ *                  (XInputControllerWirelessOSXStateV2).
+ *   consecutive()  GameController.framework with the 12-button descriptor
+ *                  used up to 1.2.2, measured the same way.
+ *   sdl()          SDL, which Wine/CrossOver and Steam Input build on. Picks
+ *                  its layout by report LENGTH — from SDL_hidapi_xboxone.c.
  *
  * An earlier version of this test modelled GameController as reading the
  * descriptor. That model was wrong, and a fix built on it passed every check
  * here while scrambling half the buttons on a real Mac. So the model is now
- * held to the record: the two historical layouts at the bottom must fail in
+ * held to the record: the historical layouts at the bottom must fail in
  * exactly the way that was seen, or the model is wrong again.
  *
  * And the way back: a rumble report from SDL has to leave for the controller
@@ -107,8 +110,8 @@ namespace
         return layout;
     }
 
-    // GameController: bit N of the field at bytes 14-15 is the Nth button.
-    Seen apple(const uint8_t *data)
+    // Bit N of the field at bytes 14-15 is the Nth button.
+    Seen consecutive(const uint8_t *data)
     {
         static const char *names[] = {
             "A", "B", "X", "Y", "LB", "RB", "View", "Menu", "LS", "RS"
@@ -162,6 +165,26 @@ namespace
         return seen;
     }
 
+    // The real controller's positions.
+    Seen gapped(const uint8_t *data)
+    {
+        static const std::map<int, const char *> bits = {
+            { 0, "A" }, { 1, "B" }, { 3, "X" }, { 4, "Y" }, { 6, "LB" },
+            { 7, "RB" }, { 10, "View" }, { 11, "Menu" }, { 13, "LS" },
+            { 14, "RS" }
+        };
+
+        const unsigned field = data[14] | (data[15] << 8);
+        Seen seen;
+
+        for (const auto &bit : bits)
+        {
+            if (field & (1u << bit.first)) seen.push_back(bit.second);
+        }
+
+        return seen;
+    }
+
     struct Button { const char *name; bool GamepadState::*field; };
 
     const Button buttons[] = {
@@ -192,8 +215,8 @@ namespace
 int main()
 {
     printf("the report as built today:\n");
-    expect(sizeof(XboxBtReport) == 16,
-           "16 bytes including the report ID, so SDL reads consecutively");
+    expect(sizeof(XboxBtReport) == 17,
+           "17 bytes including the report ID, so SDL reads the gaps");
 
     for (const Button &b : buttons)
     {
@@ -203,12 +226,24 @@ int main()
         const XboxBtReport report = makeXboxBtReport(state);
         const uint8_t *data = reinterpret_cast<const uint8_t *>(&report);
 
-        const Seen a = apple(data), s = sdl(data, int(sizeof(report)));
+        const Seen g = gapped(data), s = sdl(data, int(sizeof(report)));
 
-        expect(show(a) == b.name && show(s) == b.name,
-               std::string(b.name) + ": GameController sees " + show(a)
-               + ", SDL sees " + show(s));
+        expect(show(g) == b.name && show(s) == b.name,
+               std::string(b.name) + ": GameController and Unity see "
+               + show(g) + ", SDL sees " + show(s));
     }
+
+    // Unity has no Xbox button; SDL does, and macOS was seen to open the Games
+    // app from this bit.
+    GamepadState xbox;
+    xbox.guide = true;
+
+    const XboxBtReport pressed = makeXboxBtReport(xbox);
+    const uint8_t *raw = reinterpret_cast<const uint8_t *>(&pressed);
+
+    expect(show(sdl(raw, int(sizeof(pressed)))) == "Guide"
+           && gapped(raw).empty(),
+           "Xbox: SDL sees Guide, and no other button is pressed");
 
     /*
      * The record. Each row is what a real Mac showed for that historical
@@ -250,39 +285,24 @@ int main()
     for (const Observed &o : gcprobe)
     {
         const std::vector<uint8_t> data = legacy(o.bit);
-        const std::string seen = show(apple(data.data()));
+        const std::string seen = show(consecutive(data.data()));
 
         expect(seen == o.seen, std::string("GameController reads ") + o.pressed
                + " as " + seen + ", as observed: " + o.seen);
     }
 
-    /*
-     * The descriptor as published, and the plain dump it is built from —
-     * both from makeXboxBtDescriptor(), which output_corehid.cpp calls too.
-     */
     printf("\ndescriptor:\n");
 
-    const std::vector<uint8_t> base = makeXboxBtDescriptor(false);
-    const std::vector<uint8_t> guided = makeXboxBtDescriptor();
+    Layout layout = walk(std::vector<uint8_t>(
+        kXboxBtReportDescriptor,
+        kXboxBtReportDescriptor + sizeof(kXboxBtReportDescriptor)));
 
-    expect(base.size() == sizeof(kXboxBtReportDescriptor)
-           && guided.size() == base.size() + sizeof(kXboxBtGuideItems),
-           "published = the dump plus the Xbox button's items, nothing else");
-
-    Layout plain = walk(base), withGuide = walk(guided);
-
-    expect(plain.balanced && plain.topLevel == 1,
+    expect(layout.balanced && layout.topLevel == 1,
            "one game pad collection, every collection closed");
-    expect(plain.inputBits[1] == 8 * (int(sizeof(XboxBtReport)) - 1),
-           "report 1 declares exactly the 15 bytes after its ID");
-    expect(plain.outputBits[3] == 8 * 8,
+    expect(layout.inputBits[1] == 8 * (int(sizeof(XboxBtReport)) - 1),
+           "report 1 declares exactly the 16 bytes after its ID");
+    expect(layout.outputBits[3] == 8 * 8,
            "report 3 (rumble) declares the 8 bytes parseXboxBtRumble reads");
-    expect(withGuide.balanced && withGuide.topLevel == 1,
-           "as published: still one collection, still closed");
-    expect(withGuide.inputBits[2] == 8 * (int(sizeof(XboxBtGuideReport)) - 1)
-           && withGuide.inputBits[1] == plain.inputBits[1]
-           && withGuide.outputBits[3] == plain.outputBits[3],
-           "report 2 is one byte, reports 1 and 3 unchanged");
 
     /*
      * Rumble. SDL_hidapi_xboxone.c sends a Bluetooth pad

@@ -33,7 +33,6 @@
 #include <cstring>
 #include <mutex>
 #include <string>
-#include <vector>
 
 // Implemented in corehid_shim.swift. `pad` is an opaque handle, one per
 // controller; create always sets it, and it must always be destroyed.
@@ -76,14 +75,10 @@ namespace
      *   GAMEPADBRIDGE_TRANSPORT=usb|bluetooth|ble|virtual|none
      *   GAMEPADBRIDGE_MINIMAL_HID=1   textbook-minimal descriptor instead of
      *                                 our full Xbox layout (descriptor bisect)
-     *   GAMEPADBRIDGE_GUIDE=off       leave the Xbox button's report out of
-     *                                 the descriptor: the layout up to 1.0.7,
-     *                                 for bisecting
      */
     #define ENV_MINIMAL_HID "GAMEPADBRIDGE_MINIMAL_HID"
     #define ENV_IDS         "GAMEPADBRIDGE_IDS"
     #define ENV_TRANSPORT   "GAMEPADBRIDGE_TRANSPORT"
-    #define ENV_GUIDE       "GAMEPADBRIDGE_GUIDE"
     // Superseded by GAMEPADBRIDGE_IDS=neutral; still honoured.
     #define ENV_NEUTRAL_IDS "GAMEPADBRIDGE_NEUTRAL_IDS"
 
@@ -103,8 +98,8 @@ namespace
         Profile     profile;
     };
 
-    static_assert(sizeof(XboxBtReport) == 16,
-                  "Xbox Bluetooth input report must stay 16 bytes: at 17, SDL reads the buttons with gaps (see xbox_bt_profile.h)");
+    static_assert(sizeof(XboxBtReport) == 17,
+                  "Xbox Bluetooth input report must stay 17 bytes: at 16, SDL reads the buttons without gaps (see xbox_bt_profile.h)");
 
     /*
      * "xbox-bt" is the default because it is the only Xbox controller macOS
@@ -283,19 +278,8 @@ public:
         else if (profile == ProfileXboxBt)
         {
             shape = "xbox-bt";
-
-            const char *guide = std::getenv(ENV_GUIDE);
-
-            withGuide = !(guide && std::string(guide) == "off");
-            xboxDescriptor = makeXboxBtDescriptor(withGuide);
-
-            descriptor = xboxDescriptor.data();
-            descriptorLength = xboxDescriptor.size();
-
-            if (!withGuide)
-            {
-                shape = "xbox-bt without the Xbox button";
-            }
+            descriptor = kXboxBtReportDescriptor;
+            descriptorLength = sizeof(kXboxBtReportDescriptor);
         }
 
         Log::info(
@@ -385,20 +369,6 @@ public:
                 pad,
                 reinterpret_cast<const uint8_t *>(&report),
                 static_cast<long>(sizeof(report)));
-
-            // Only on a change, like a real pad: SDL treats every report 2
-            // as a press or a release.
-            if (withGuide && state.guide != guideDown)
-            {
-                guideDown = state.guide;
-
-                XboxBtGuideReport guide = { 0x02, guideDown ? uint8_t(1) : uint8_t(0) };
-
-                gpb_corehid_send(
-                    pad,
-                    reinterpret_cast<const uint8_t *>(&guide),
-                    static_cast<long>(sizeof(guide)));
-            }
         }
 
         else
@@ -498,10 +468,6 @@ private:
     std::string serial;
     std::atomic<bool> reportedRumble{false};
     std::atomic<bool> reportedOther{false};
-
-    bool withGuide = false;
-    bool guideDown = false;
-    std::vector<uint8_t> xboxDescriptor;
 };
 
 std::unique_ptr<OutputDevice> makeOutputDevice()
