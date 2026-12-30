@@ -14,21 +14,16 @@ cask "gamepadbridge" do
   version "1.2.3"
   sha256 "1c521cf435d9ca9c46526155a5711e47faee60299e3a8f4d6a198ff19dcb6118"
 
-  # The package registry, not the /-/releases/.../downloads/ permalink: GitLab
-  # treats an absolute asset URL as external and answers that permalink with a
-  # "you are being redirected away from GitLab" interstitial, so a download
-  # yields 571 bytes of HTML instead of a disk image.
-  url "https://gitlab.dergeorg.at/api/v4/projects/mac%2Fgamepadbridge/" \
-      "packages/generic/gamepadbridge/#{version}/GamepadBridge.dmg"
+  # The GitHub mirror, not GitLab: GitLab runs at home, and an install must work
+  # when home is down. It is the same file, the sha256 above proves it.
+  url "https://github.com/DerGeorg/GamepadBridge-xbox-mac/releases/download/v#{version}/GamepadBridge.dmg"
   name "GamepadBridge"
   desc "Use Xbox wireless controllers through the Xbox Wireless Adapter"
   homepage "https://gitlab.dergeorg.at/mac/gamepadbridge"
 
   livecheck do
-    url "https://gitlab.dergeorg.at/api/v4/projects/mac%2Fgamepadbridge/releases"
-    strategy :json do |json|
-      json.map { |release| release["tag_name"]&.delete_prefix("v") }
-    end
+    url :url
+    strategy :github_latest
   end
 
   # CoreHID's HIDVirtualDevice needs macOS 15.

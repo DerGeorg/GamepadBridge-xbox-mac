@@ -9,7 +9,8 @@
 #                                  where a workflow mirrors the release
 #   2. appcast, cask, pending file one commit on main — from this moment every
 #                                  installed copy is offered the update
-#   3. Homebrew tap                brew upgrade picks it up
+#   3. Homebrew tap                once GitHub serves the disk image, because
+#                                  the cask downloads it from there
 #
 # The appcast is written HERE and not on the Mac on purpose: the moment it
 # reaches main, installed copies see the update. Writing it only after the
@@ -29,6 +30,7 @@ CASK="$ROOT/packaging/homebrew/gamepadbridge.rb"
 HOST="https://gitlab.dergeorg.at"
 API="$HOST/api/v4/projects/mac%2Fgamepadbridge"
 TAP_API="$HOST/api/v4/projects/mac%2Fhomebrew-tap"
+GITHUB_RELEASES="https://github.com/DerGeorg/GamepadBridge-xbox-mac/releases/download"
 
 DRY_RUN=0
 [ "${1:-}" = "--dry-run" ] && DRY_RUN=1
@@ -87,6 +89,13 @@ write() {  # write <what> <METHOD> <URL> <json-body>
         api "$2" "$3" "$4" > /dev/null
         echo "  $1"
     fi
+}
+
+# The cask downloads from GitHub, where a workflow copies the release to, usually
+# within a minute and up to five so far.
+on_github() {
+    [ "$(curl --fail --silent --location --max-time 60 "$GITHUB_RELEASES/$TAG/GamepadBridge.dmg" \
+        | python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')" = "$SHA256" ]
 }
 
 echo "Publishing GamepadBridge $VERSION (ref ${REF:0:8})"
@@ -183,6 +192,19 @@ CURRENT="$(api GET "$TAP_API/repository/files/Casks%2Fgamepadbridge.rb/raw?ref=m
 if [ "$CURRENT" = "$VERSION" ]; then
     echo "  tap already at $VERSION — skipping"
 else
+    if [ "$DRY_RUN" -eq 1 ]; then
+        on_github && echo "  GitHub serves $TAG" || echo "  [dry run] would wait until GitHub serves $TAG"
+    else
+        tries=0
+        until on_github; do
+            tries=$((tries + 1))
+            [ "$tries" -lt 40 ] || die "GitHub does not serve the disk image of $TAG with the expected sha256.
+Look at the workflow 'Mirror release to GitHub', then run this job again: it
+continues with the tap."
+            sleep 15
+        done
+    fi
+
     CASK_NOW="$(api GET "$API/repository/files/packaging%2Fhomebrew%2Fgamepadbridge.rb/raw?ref=main")"
 
     # In a dry run the commit in step 2 did not happen, so main still has the

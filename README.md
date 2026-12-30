@@ -55,7 +55,7 @@ time.
 ## Install
 
 ```sh
-brew tap dergeorg/tap https://gitlab.dergeorg.at/mac/homebrew-tap.git
+brew tap dergeorg/tap
 brew trust --cask dergeorg/tap/gamepadbridge
 brew install --cask gamepadbridge
 ```
@@ -66,7 +66,7 @@ and drag it to Applications. There is a walkthrough with pictures at
 
 The `brew trust` step is not boilerplate — a cask is executable Ruby, so
 Homebrew refuses to load one from a third-party tap until you say you trust
-it. [Read it first](https://gitlab.dergeorg.at/mac/homebrew-tap/-/blob/main/Casks/gamepadbridge.rb);
+it. [Read it first](https://github.com/DerGeorg/homebrew-tap/blob/main/Casks/gamepadbridge.rb);
 it is 50 lines.
 
 ## What you get
