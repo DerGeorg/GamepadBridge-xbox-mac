@@ -74,6 +74,7 @@ private:
     void guideButtonPressed(const GuideButtonData *button) override;
     void serialNumberReceived(const SerialData *serial) override;
     void inputReceived(const InputData *input) override;
+    void paddlesReceived(uint8_t paddles) override;
 
     /* Device initialization */
     void initInput(const AnnounceData *announce);

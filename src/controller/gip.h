@@ -38,6 +38,7 @@ class Bytes;
  *   <- Serial number       (from controller, unused)
  *   -> Serial number: 0x04 (from dongle)
  *   <- Serial number       (from controller)
+ *   -> Extra input         (from dongle, Elite Series 2 only)
  */
 class GipDevice
 {
@@ -180,16 +181,28 @@ protected:
     virtual void serialNumberReceived(const SerialData *serial) = 0;
     virtual void inputReceived(const InputData *input) = 0;
 
+    // Elite Series 2 only. Bit 0 is P1, see GamepadState::paddles.
+    virtual void paddlesReceived(uint8_t paddles) = 0;
+
     bool setPowerMode(uint8_t id, PowerMode mode);
     bool performRumble(RumbleData rumble);
     bool setLedMode(LedModeData mode);
     bool requestSerialNumber();
+    bool requestExtraInput();
+
+    // Set by the announce packet, before deviceAnnounced().
+    bool isEliteSeries2() const { return eliteSeries2; }
 
 private:
+    void readPaddles(const Bytes &data, uint8_t length);
     bool acknowledgePacket(Frame frame);
     uint8_t getSequence(bool accessory = false);
 
     uint8_t sequence = 0x01;
     uint8_t accessorySequence = 0x01;
+
+    bool eliteSeries2 = false;
+    bool separatePaddles = false;
+    bool inputLogged = false;
     SendPacket sendPacket;
 };

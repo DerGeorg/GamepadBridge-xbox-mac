@@ -181,6 +181,11 @@ namespace
         { "thumbLeft (LS)",   [](GamepadState &s) { s.thumbLeft = true; } },
         { "thumbRight (RS)",  [](GamepadState &s) { s.thumbRight = true; } },
         { "guide (xbox)",     [](GamepadState &s) { s.guide = true; } },
+        // Only the Elite has them: GAMEPADBRIDGE_IDS=xbox-elite2
+        { "paddle 1 (upper right)", [](GamepadState &s) { s.paddles = 1; } },
+        { "paddle 2 (lower right)", [](GamepadState &s) { s.paddles = 2; } },
+        { "paddle 3 (upper left)",  [](GamepadState &s) { s.paddles = 4; } },
+        { "paddle 4 (lower left)",  [](GamepadState &s) { s.paddles = 8; } },
         { "dpadUp",           [](GamepadState &s) { s.dpadUp = true; } },
         { "dpadRight",        [](GamepadState &s) { s.dpadRight = true; } },
         { "dpadDown",         [](GamepadState &s) { s.dpadDown = true; } },

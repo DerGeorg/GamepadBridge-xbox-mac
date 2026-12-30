@@ -24,6 +24,9 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <algorithm>
+#include <vector>
+
 static const uint8_t kXboxBtReportDescriptor[] =
 {
     0x05, 0x01, 0x09, 0x05, 0xa1, 0x01, 0x85, 0x01, 0x09, 0x01,
@@ -168,6 +171,69 @@ inline XboxBtReport makeXboxBtReport(const GamepadState &s)
     r.buttons = b;
 
     return r;
+}
+
+/*
+ * The Elite Series 2 over classic Bluetooth (045e:0b05), for the paddles: the
+ * report above has no place for them.
+ *
+ * Input report 0x01 — 39 bytes including the report ID:
+ *
+ *   0-16   as in XboxBtReport
+ *   17     paddles         low nibble, bit 0 = P1
+ *   19     profile         0 = default. Always 0 here: in the others the
+ *                          paddles are other buttons already (see gip.cpp)
+ *   18, 20-38              unused
+ *
+ * This is the form of the older firmware (4.8), on purpose. macOS reads the
+ * paddles by the length of the report, 39 or 55 bytes, and does not know the
+ * 20 bytes of current firmware. SDL reads 39 bytes the same way. docs/PORTING.md
+ * has the details.
+ */
+typedef struct __attribute__((packed))
+{
+    XboxBtReport pad;
+    uint8_t      paddles;
+    uint8_t      reserved;
+    uint8_t      profile;
+    uint8_t      padding[19];
+} XboxElite2Report;
+
+inline XboxElite2Report makeXboxElite2Report(const GamepadState &s)
+{
+    XboxElite2Report r = {};
+
+    r.pad = makeXboxBtReport(s);
+    r.paddles = s.paddles;
+
+    return r;
+}
+
+// The descriptor above with the 22 extra bytes declared at the end of report 1.
+inline std::vector<uint8_t> xboxElite2ReportDescriptor()
+{
+    static const uint8_t extra[] =
+    {
+        0x0a, 0x81, 0x00,               // Usage (Assign Selection): paddles
+        0x15, 0x00, 0x25, 0x0f,
+        0x75, 0x04, 0x95, 0x01, 0x81, 0x02,
+        0x75, 0x0c, 0x95, 0x01, 0x81, 0x03,
+        0x0a, 0x85, 0x00,               // Usage (Order Movie): profile
+        0x26, 0xff, 0x00,
+        0x75, 0x08, 0x95, 0x01, 0x81, 0x02,
+        0x75, 0x08, 0x95, 0x13, 0x81, 0x03,
+    };
+
+    // Physical Interface Device page: the rumble report, right behind report 1
+    static const uint8_t rumble[] = { 0x05, 0x0f, 0x09, 0x21 };
+
+    std::vector<uint8_t> d(kXboxBtReportDescriptor,
+                           kXboxBtReportDescriptor
+                               + sizeof(kXboxBtReportDescriptor));
+    d.insert(std::search(d.begin(), d.end(), rumble, rumble + sizeof(rumble)),
+             extra, extra + sizeof(extra));
+
+    return d;
 }
 
 /*

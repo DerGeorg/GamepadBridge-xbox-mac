@@ -66,7 +66,12 @@ void Controller::deviceAnnounced(uint8_t /*id*/, const AnnounceData *announce)
 {
     announced = true;
 
-    Log::info("Device announced, product id: %04x", announce->productId);
+    Log::info(
+        "Device announced, product id: %04x, firmware: %d.%d",
+        announce->productId,
+        announce->firmwareVersion.major,
+        announce->firmwareVersion.minor
+    );
     Log::debug(
         "Firmware version: %d.%d.%d.%d",
         announce->firmwareVersion.major,
@@ -158,6 +163,23 @@ void Controller::inputReceived(const InputData *input)
     output->update(state);
 }
 
+void Controller::paddlesReceived(uint8_t paddles)
+{
+    if (paddles == state.paddles)
+    {
+        return;
+    }
+
+    // The only proof a tester with an Elite can send us
+    Log::info("Elite Series 2: paddles%s%s%s%s%s",
+              paddles & 0x01 ? " P1" : "", paddles & 0x02 ? " P2" : "",
+              paddles & 0x04 ? " P3" : "", paddles & 0x08 ? " P4" : "",
+              paddles ? "" : " released");
+
+    state.paddles = paddles;
+    output->update(state);
+}
+
 void Controller::initInput(const AnnounceData *announce)
 {
     LedModeData ledMode = {};
@@ -186,6 +208,12 @@ void Controller::initInput(const AnnounceData *announce)
         Log::error("Failed to request serial number");
 
         return;
+    }
+
+    // Without it the controller still works, only the paddles stay silent
+    if (isEliteSeries2() && !requestExtraInput())
+    {
+        Log::error("Failed to request the paddles");
     }
 
     DeviceInfo info = {};

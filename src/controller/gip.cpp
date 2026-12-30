@@ -17,6 +17,7 @@
  */
 
 #include "gip.h"
+#include "../output.h"
 #include "../utils/log.h"
 #include "../utils/bytes.h"
 
@@ -32,8 +33,10 @@ enum FrameCommand
     CMD_AUDIO_CONFIG = 0x08,
     CMD_RUMBLE = 0x09,
     CMD_LED_MODE = 0x0a,
+    CMD_UNMAPPED_INPUT = 0x0c,
     CMD_SERIAL_NUM = 0x1e,
     CMD_INPUT = 0x20,
+    CMD_EXTRA_INPUT = 0x4d,
     CMD_AUDIO_SAMPLES = 0x60,
 };
 
@@ -90,10 +93,13 @@ bool GipDevice::handlePacket(const Bytes &packet)
         frame->length == sizeof(AnnounceData) &&
         data.size() >= sizeof(AnnounceData)
     ) {
-        deviceAnnounced(
-            frame->deviceId,
-            data.toStruct<AnnounceData>()
-        );
+        const AnnounceData *announce = data.toStruct<AnnounceData>();
+
+        eliteSeries2 = announce->vendorId == 0x045e &&
+            announce->productId == PID_ELITE_SERIES_2;
+        separatePaddles = false;
+
+        deviceAnnounced(frame->deviceId, announce);
     }
 
     else if (
@@ -131,11 +137,73 @@ bool GipDevice::handlePacket(const Bytes &packet)
         frame->length >= sizeof(InputData) &&
         data.size() >= sizeof(InputData)
     ) {
+        // Before the rest, so that one report carries both
+        if (eliteSeries2)
+        {
+            readPaddles(data, frame->length);
+        }
+
         inputReceived(data.toStruct<InputData>());
+    }
+
+    // Elite Series 2 from firmware 5.11 on, once requestExtraInput() asked:
+    // the input without the profile's remapping, then paddles and profile
+    else if (
+        eliteSeries2 &&
+        frame->command == CMD_UNMAPPED_INPUT &&
+        frame->length >= sizeof(InputData) + 2 &&
+        data.size() >= sizeof(InputData) + 2
+    ) {
+        if (!separatePaddles)
+        {
+            Log::info("Elite Series 2: paddles arrive in packets of their own");
+        }
+
+        separatePaddles = true;
+
+        const uint8_t *paddles = data.raw() + sizeof(InputData);
+
+        paddlesReceived(paddles[1] == 0 ? paddles[0] & 0x0f : 0);
     }
 
     // Ignore any unknown packets
     return true;
+}
+
+/*
+ * Where the paddles are in the input packet depends on the firmware. Told
+ * apart by the packet's length, as SDL does (SDL_hidapi_xboxone.c); xpad and
+ * xone go by the firmware version and agree on the first two:
+ *
+ *   length  paddles  profile
+ *       34       14       15   firmware 4.x
+ *       46       18       19   5.0 to 5.10
+ *       47       14       20   5.17 and later
+ *
+ * In any profile but the default one the controller itself turns the paddles
+ * into other buttons, so they must not count a second time.
+ */
+void GipDevice::readPaddles(const Bytes &data, uint8_t length)
+{
+    if (!inputLogged)
+    {
+        inputLogged = true;
+
+        Log::info("Elite Series 2: input packets of %d bytes", length);
+    }
+
+    const size_t paddles = length == 46 ? 18 : 14;
+    const size_t profile = length == 34 ? 15 : length == 46 ? 19 : 20;
+
+    if (
+        separatePaddles ||
+        (length != 34 && length != 46 && length != 47) ||
+        data.size() < length
+    ) {
+        return;
+    }
+
+    paddlesReceived(data.raw()[profile] == 0 ? data.raw()[paddles] & 0x0f : 0);
 }
 
 bool GipDevice::setPowerMode(uint8_t id, PowerMode mode)
@@ -204,6 +272,26 @@ bool GipDevice::requestSerialNumber()
     // The purpose of other values is still to be discovered
     out.append(frame);
     out.append(static_cast<uint8_t>(0x04));
+
+    return sendPacket(out);
+}
+
+// Makes an Elite Series 2 send its paddles. The bytes are xpad's and xone's;
+// what they mean is not documented.
+bool GipDevice::requestExtraInput()
+{
+    Frame frame = {};
+
+    frame.command = CMD_EXTRA_INPUT;
+    frame.type = TYPE_ACK;
+    frame.sequence = getSequence();
+    frame.length = 2;
+
+    Bytes out;
+
+    out.append(frame);
+    out.append(static_cast<uint8_t>(0x07));
+    out.append(static_cast<uint8_t>(0x00));
 
     return sendPacket(out);
 }

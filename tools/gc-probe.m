@@ -76,6 +76,12 @@ static void snapshot(GCExtendedGamepad *g)
            g.buttonX.isPressed, g.buttonY.isPressed,
            g.leftShoulder.isPressed, g.rightShoulder.isPressed,
            g.buttonMenu.isPressed, g.buttonOptions.isPressed);
+
+    // Only an Elite has paddles, and macOS decides that by the product ID.
+    printf("  paddles     %s\n",
+           [g isKindOfClass:[GCXboxGamepad class]]
+               && ((GCXboxGamepad *)g).paddleButton1 ? "present" : "absent");
+
     printf("\nnow press buttons one at a time:\n");
     fflush(stdout);
 }

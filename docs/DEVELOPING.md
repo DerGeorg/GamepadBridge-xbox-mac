@@ -120,7 +120,7 @@ Running as root does **not** substitute for any of this.
 
 | Env var | Effect |
 |---------|--------|
-| `GAMEPADBRIDGE_IDS=` | identity preset: `xbox-bt` (default, `045e:0b13`), `xbox-usb` (`045e:02d1`), `x360` (`045e:028e`), `neutral` (pid.codes `1209:0001`) |
+| `GAMEPADBRIDGE_IDS=` | identity preset: `xbox-bt` (default, `045e:0b13`), `xbox-elite2` (`045e:0b05`, with paddles; default for an Elite Series 2), `xbox-usb` (`045e:02d1`), `x360` (`045e:028e`), `neutral` (pid.codes `1209:0001`) |
 | `GAMEPADBRIDGE_TRANSPORT=` | `usb`, `bluetooth`, `ble`, `virtual`, or `none`; defaults to whatever matches the identity |
 | `GAMEPADBRIDGE_MINIMAL_HID=1` | textbook-minimal descriptor instead of the full Xbox layout |
 | `GAMEPADBRIDGE_SELFTEST=1` | publish the pad and wiggle it **without the dongle** — no hardware, no pairing |

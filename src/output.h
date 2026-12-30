@@ -51,6 +51,10 @@ struct GamepadState
     bool bumperLeft = false, bumperRight = false;
     bool thumbLeft = false, thumbRight = false;
 
+    // Paddles of an Elite Series 2: bit 0 P1 (upper right), 1 P2 (lower
+    // right), 2 P3 (upper left), 3 P4 (lower left)
+    uint8_t paddles = 0;
+
     // D-pad
     bool dpadUp = false, dpadDown = false, dpadLeft = false, dpadRight = false;
 
@@ -81,6 +85,9 @@ struct RumbleEffect
     uint8_t left = 0, right = 0;
     uint8_t duration = 0, delay = 0, repeat = 0;
 };
+
+// The only controller with paddles, so it gets a virtual pad that has them.
+const uint16_t PID_ELITE_SERIES_2 = 0x0b00;
 
 // Identity reported by the controller during the GIP announce handshake.
 struct DeviceInfo

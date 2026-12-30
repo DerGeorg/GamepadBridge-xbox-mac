@@ -304,6 +304,13 @@ int main()
     expect(layout.outputBits[3] == 8 * 8,
            "report 3 (rumble) declares the 8 bytes parseXboxBtRumble reads");
 
+    layout = walk(xboxElite2ReportDescriptor());
+
+    expect(layout.balanced
+           && layout.inputBits[1] == 8 * (int(sizeof(XboxElite2Report)) - 1)
+           && layout.outputBits[3] == 8 * 8,
+           "Elite 2: report 1 declares the 38 bytes after its ID, rumble 8");
+
     /*
      * Rumble. SDL_hidapi_xboxone.c sends a Bluetooth pad
      *     03 0F LT RT L R FF 00 EB

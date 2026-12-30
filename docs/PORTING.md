@@ -225,3 +225,28 @@ What exactly it looks at is not known, so the descriptor stays a plain copy.
 `test/xbox_bt/main.cpp` models the readers, and is held to the record: it has
 to reproduce the observed failures — PlateUp's Y-as-X and Menu-as-RB, and
 gc-probe's scrambled list from the second attempt — or the model is wrong.
+
+### The paddles of an Elite Series 2
+
+The pad all controllers are published as (`045e:0b13`) has no paddles, so an
+Elite Series 2 is published as one over classic Bluetooth, `045e:0b05`, with a
+39-byte report. Every other controller stays as it was.
+
+A current Elite is `045e:0b22` with 20 bytes, and that does not work on macOS
+27.3: GameController reports no paddles for it (measured), because
+
+- it takes only the product IDs `0b02` and `0b05` for an Elite where it decides
+  about paddles, although it knows `0b22` elsewhere, and
+- `XboxOneHIDServicePlugin`, which reads the raw reports, looks for the paddles
+  in reports of 39 bytes (byte 17, profile in 19) or 55 (33, profile in 35).
+
+Both were read from the system's own code. With `0b05` and 39 bytes the
+self-test shows all four paddles in `gc-probe`, and every other input as before.
+SDL reads 39 bytes the same way, by its source; that was not measured.
+
+On the radio side the paddles sit in a different place per firmware, and from
+5.11 on they come in packets of their own, after a request
+(`GipDevice::requestExtraInput`). `test/elite/main.cpp` covers all of them, but
+with packets built from the sources of SDL, xpad and xone: **none of it has
+been checked against a real Elite yet.** The original Elite (1698) has another
+format and is not supported.

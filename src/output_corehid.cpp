@@ -83,9 +83,10 @@ namespace
     #define ENV_NEUTRAL_IDS "GAMEPADBRIDGE_NEUTRAL_IDS"
 
     // Which report layout to publish. Generic is our own tidy descriptor;
-    // XboxBt is a byte-exact copy of the real controller's, needed because
-    // macOS parses recognised Xbox pads with its own fixed layout.
-    enum Profile { ProfileGeneric, ProfileXboxBt };
+    // XboxBt is a byte-exact copy of the real controller's, XboxElite2 the same
+    // with paddles; needed because macOS parses recognised Xbox pads with its
+    // own fixed layout.
+    enum Profile { ProfileGeneric, ProfileXboxBt, ProfileXboxElite2 };
 
     struct Identity
     {
@@ -100,6 +101,8 @@ namespace
 
     static_assert(sizeof(XboxBtReport) == 17,
                   "Xbox Bluetooth input report must stay 17 bytes: at 16, SDL reads the buttons without gaps (see xbox_bt_profile.h)");
+    static_assert(sizeof(XboxElite2Report) == 39,
+                  "Xbox Elite 2 input report must stay 39 bytes: macOS and SDL find the paddles by that length");
 
     /*
      * "xbox-bt" is the default because it is the only Xbox controller macOS
@@ -111,6 +114,8 @@ namespace
     const Identity kIdentities[] =
     {
         { "xbox-bt",  0x045E, 0x0B13, "Microsoft",    "Xbox Wireless Controller",     "bluetooth", ProfileXboxBt  },
+        // The name stays the plain one: Unity finds the pad by it.
+        { "xbox-elite2", 0x045E, 0x0B05, "Microsoft", "Xbox Wireless Controller",     "bluetooth", ProfileXboxElite2 },
         { "xbox-usb", 0x045E, 0x02D1, "Microsoft",    "Xbox One Wireless Controller", "usb",       ProfileGeneric },
         { "x360",     0x045E, 0x028E, "Microsoft",    "Xbox 360 Controller",          "usb",       ProfileGeneric },
         { "neutral",  0x1209, 0x0001, "GamepadBridge","GamepadBridge Test Pad",       "usb",       ProfileGeneric },
@@ -249,7 +254,13 @@ public:
             preset = "neutral";
         }
 
-        const Identity &identity = resolveIdentity(preset ? preset : "xbox-bt");
+        if (!preset)
+        {
+            preset = info.productId == PID_ELITE_SERIES_2 ? "xbox-elite2"
+                                                          : "xbox-bt";
+        }
+
+        const Identity &identity = resolveIdentity(preset);
 
         // An explicit transport wins; otherwise take the one that matches the
         // identity, because a Bluetooth-only product ID arriving over "usb"
@@ -267,6 +278,7 @@ public:
         const uint8_t *descriptor = kGamepadReportDescriptor;
         size_t descriptorLength = sizeof(kGamepadReportDescriptor);
         const char *shape = "generic";
+        const std::vector<uint8_t> elite2 = xboxElite2ReportDescriptor();
 
         if (minimal)
         {
@@ -280,6 +292,13 @@ public:
             shape = "xbox-bt";
             descriptor = kXboxBtReportDescriptor;
             descriptorLength = sizeof(kXboxBtReportDescriptor);
+        }
+
+        else if (profile == ProfileXboxElite2)
+        {
+            shape = "xbox-elite2";
+            descriptor = elite2.data();
+            descriptorLength = elite2.size();
         }
 
         Log::info(
@@ -371,6 +390,16 @@ public:
                 static_cast<long>(sizeof(report)));
         }
 
+        else if (profile == ProfileXboxElite2)
+        {
+            XboxElite2Report report = makeXboxElite2Report(state);
+
+            gpb_corehid_send(
+                pad,
+                reinterpret_cast<const uint8_t *>(&report),
+                static_cast<long>(sizeof(report)));
+        }
+
         else
         {
             GamepadReport report = mapState(state);
@@ -408,7 +437,7 @@ private:
     {
         CoreHidOutput *self = static_cast<CoreHidOutput *>(context);
 
-        if (!data || length <= 0 || self->profile != ProfileXboxBt)
+        if (!data || length <= 0 || self->profile == ProfileGeneric)
         {
             return;
         }
