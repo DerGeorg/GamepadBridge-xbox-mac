@@ -146,7 +146,7 @@ they publish. [PORTING.md](docs/PORTING.md) has the details.
 
 ## Known limits
 
-- **Steam under CrossOver: yes. Steam for Mac: not yet.** Steam running under
+- **Steam under CrossOver: yes. Mac games: yes. Steam for Mac itself: not yet.** Steam running under
   CrossOver reads every controller, rumble included, and so do games that use
   macOS's own controller support. The Mac version of Steam most likely cannot:
   it ships SDL 3.4, and SDL 3.4 takes an Xbox pad that macOS marks as
