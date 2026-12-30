@@ -21,6 +21,8 @@
 # Usage:
 #   scripts/release.sh --keychain-profile gamepadbridge --publish
 #   scripts/release.sh --keychain-profile gamepadbridge   # build, don't publish
+#   scripts/release.sh --keychain-profile gamepadbridge \
+#       --version 1.3.0b1 --upload                        # test build
 #   scripts/release.sh --skip-notarize                    # local dry run
 #   scripts/release.sh --skip-build ...                   # reuse the build
 #
@@ -29,6 +31,11 @@
 # pipeline then checks everything again (release:verify) and publishes on one
 # click (release:publish): GitLab release, appcast, Homebrew tap. GitHub
 # follows through the mirror.
+#
+# --upload is for a test build: it only uploads the disk image and prints the
+# link. No tag, no appcast entry, no cask, so nobody is offered it. The version
+# ends in b1, b2, ...: Sparkle takes 1.3.0 for newer than 1.3.0b1, so testers
+# get the real release as an update.
 #
 # This script deliberately does not touch appcast.xml. The moment that file
 # reaches main, every installed copy is offered the update — so it is written
@@ -52,6 +59,7 @@ KEYCHAIN_PROFILE=""
 SKIP_NOTARIZE=0
 SKIP_BUILD=0
 PUBLISH=0
+UPLOAD=0
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD="$ROOT/build-release"
@@ -76,7 +84,8 @@ while [ $# -gt 0 ]; do
         --skip-notarize)    SKIP_NOTARIZE=1; shift ;;
         --skip-build)       SKIP_BUILD=1; shift ;;
         --publish)          PUBLISH=1; shift ;;
-        -h|--help)          sed -n '2,30p' "$0"; exit 0 ;;
+        --upload)           UPLOAD=1; shift ;;
+        -h|--help)          sed -n '2,37p' "$0"; exit 0 ;;
         *)                  die "unknown argument: $1" ;;
     esac
 done
@@ -131,14 +140,28 @@ $unexpected"
         die "v$VERSION is already released - bump XOW_RELEASE_VERSION"
     fi
 
+    echo "publishing:  yes, as $VERSION"
+fi
+
+if [ "$UPLOAD" -eq 1 ]; then
+    [ "$PUBLISH" -eq 0 ] || die "--upload is for test builds, --publish uploads too"
+    [ "$SKIP_NOTARIZE" -eq 0 ] || die "--upload needs a notarized build"
+
+    # Anything else could replace the disk image of a real release
+    [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+b[0-9]+$ ]] \
+        || die "--upload needs a test version such as --version 1.3.0b1"
+
+    ! curl --fail --silent --head "$DOWNLOAD_BASE/$VERSION/GamepadBridge.dmg" \
+        > /dev/null || die "$VERSION is already uploaded - use the next number"
+fi
+
+if [ "$PUBLISH" -eq 1 ] || [ "$UPLOAD" -eq 1 ]; then
     # Read just the one line rather than sourcing the file: sourcing executes
     # everything in it, and one value with an unquoted $ aborts under set -u.
     GITLAB_TOKEN="${GITLAB_TOKEN:-$(sed -n \
         's/^[[:space:]]*\(export[[:space:]][[:space:]]*\)\{0,1\}GITLAB_TOKEN=//p' \
         "$HOME/.homelab/config" 2>/dev/null | tail -1 | sed "s/^[\"']//; s/[\"']$//")}"
     [ -n "$GITLAB_TOKEN" ] || die "no GITLAB_TOKEN to upload the disk image with"
-
-    echo "publishing:  yes, as $VERSION"
 fi
 
 # Every check below captures its output first rather than piping into
@@ -424,7 +447,7 @@ fi
 SHA="$(shasum -a 256 "$DMG" | cut -d' ' -f1)"
 URL="$DOWNLOAD_BASE/$VERSION/GamepadBridge.dmg"
 
-if [ "$PUBLISH" -eq 0 ]; then
+if [ "$PUBLISH" -eq 0 ] && [ "$UPLOAD" -eq 0 ]; then
     step "Done"
     echo "  $DMG"
     echo "  sha256: $SHA"
@@ -443,6 +466,16 @@ curl --fail --silent --show-error --header "PRIVATE-TOKEN: $GITLAB_TOKEN" \
     --upload-file "$DMG" "$URL" > /dev/null \
     || die "upload failed"
 echo "  $URL"
+
+if [ "$UPLOAD" -eq 1 ]; then
+    # Without a token, as a tester gets it
+    [ "$(curl --fail --silent --show-error "$URL" | shasum -a 256 | cut -d' ' -f1)" \
+        = "$SHA" ] || die "the download is not the file that was uploaded"
+
+    step "Done"
+    echo "  Test build $VERSION is at the link above. Nobody is offered it."
+    exit 0
+fi
 
 # ---------------------------------------------------------------------------
 step "Writing the pending release"
