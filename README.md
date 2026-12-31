@@ -146,14 +146,16 @@ they publish. [PORTING.md](docs/PORTING.md) has the details.
 
 ## Known limits
 
-- **Steam under CrossOver: yes. Mac games: yes. Steam for Mac itself: not yet.** Steam running under
-  CrossOver reads every controller, rumble included, and so do games that use
-  macOS's own controller support. The Mac version of Steam most likely cannot:
-  it ships SDL 3.4, and SDL 3.4 takes an Xbox pad that macOS marks as
-  connected "Virtual" for a wired one, which speaks a different protocol — the
-  same goes for other apps built on it. Xbox 360 controllers have a way round:
-  let Steam for Mac drive the receiver itself, and they work in Steam, though
-  nowhere else.
+- **Steam works, with one exception on the Mac.** Mac games that support
+  controllers read these too, also when you start them from Steam. Steam
+  running under CrossOver works as well, rumble included. The exception is
+  what Steam for Mac does with a controller itself: its Big Picture menus do
+  not react, and button remapping cannot work either. Steam lists the
+  controller, but takes it for a wired one, which speaks a different protocol,
+  because macOS marks it as connected "Virtual". The same goes for other apps
+  built on SDL 3.4. For Xbox 360 controllers there is a way round: let Steam
+  for Mac drive the receiver itself, and they work in Steam, though nowhere
+  else.
 - **Steam for Mac takes the Xbox 360 receiver for itself** when it gets
   there first — it has a driver of its own. GamepadBridge opens at login by
   default, so usually it is the one that gets there first. When Steam does,
